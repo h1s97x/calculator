@@ -25,6 +25,7 @@ class AndroidSpeechAnnouncer(context: Context) : SpeechAnnouncer, TextToSpeech.O
 
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext, this)
     private var ready: Boolean = false
+    private var pendingText: String? = null
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
@@ -34,11 +35,22 @@ class AndroidSpeechAnnouncer(context: Context) : SpeechAnnouncer, TextToSpeech.O
             }
             tts.setSpeechRate(1.1f)
             ready = true
+            // TTS 初始化是异步的：首次播报先暂存，就绪后补播，避免刚进应用按键无声。
+            pendingText?.let { speakNow(it) }
         }
+        pendingText = null
     }
 
     override fun speak(text: String) {
-        if (!ready || text.isBlank()) return
+        if (text.isBlank()) return
+        if (!ready) {
+            pendingText = text
+            return
+        }
+        speakNow(text)
+    }
+
+    private fun speakNow(text: String) {
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "zenkit-calculator")
     }
 

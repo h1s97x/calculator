@@ -104,5 +104,6 @@ class ScientificExtraTest {
         assertNull(VoiceText.keySpeech("="))
         assertEquals("等于 12", VoiceText.resultSpeech("12"))
         assertEquals("无法计算", VoiceText.errorSpeech())
+        assertEquals("语音播报已开启", VoiceText.voiceEnabledSpeech())
     }
 }

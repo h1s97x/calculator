@@ -51,4 +51,6 @@ object VoiceText {
     fun resultSpeech(result: String): String = "等于 $result"
 
     fun errorSpeech(): String = "无法计算"
+
+    fun voiceEnabledSpeech(): String = "语音播报已开启"
 }

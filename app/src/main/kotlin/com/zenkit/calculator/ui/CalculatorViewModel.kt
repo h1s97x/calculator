@@ -55,6 +55,8 @@ data class CalculatorUiState(
     val expression: String = "",
     val evaluated: Boolean = false,
     val error: ErrorCode? = null,
+    /** 每次出现错误都自增，用于触发错误摇晃动画（重复报同一错误也能触发）。 */
+    val errorTick: Int = 0,
     val mode: Mode = Mode.STANDARD,
     val angle: Angle = Angle.DEG,
     val history: List<HistoryRecord> = emptyList(),
@@ -112,12 +114,25 @@ class CalculatorViewModel(
     init {
         val cached = settingsStore.loadExchangeTable() ?: ExchangeRateTable.defaults(0L)
         exchangeRepository = ExchangeRateRepository(rateFetcher, cached)
-        val mortgage = calcMortgage("100", "3.1", "30")
+        val savedPair = settingsStore.loadFxPair()
+        val fxFrom = savedPair?.first?.takeIf(::isSupportedCurrency) ?: "CNY"
+        val fxTo = savedPair?.second?.takeIf { it != fxFrom && isSupportedCurrency(it) }
+            ?: if (fxFrom == "USD") "EUR" else "USD"
+        val savedMortgage = settingsStore.loadMortgageInputs()
+        val amountText = savedMortgage?.first ?: "100"
+        val rateText = savedMortgage?.second ?: "3.1"
+        val yearsText = savedMortgage?.third ?: "30"
+        val mortgage = calcMortgage(amountText, rateText, yearsText)
         _state.value = _state.value.copy(
             voiceEnabled = settingsStore.isVoiceEnabled(),
             fxTable = cached,
-            fxToText = fxConverted(cached, "100", "CNY", "USD"),
+            fxFromCode = fxFrom,
+            fxToCode = fxTo,
+            fxToText = fxConverted(cached, "100", fxFrom, fxTo),
             fxRateDrafts = cached.cnyPerUnit.mapValues { (_, v) -> ConversionFormatter.format(v, 6) },
+            mortgageAmountText = amountText,
+            mortgageRateText = rateText,
+            mortgageYearsText = yearsText,
             mortgageResult = mortgage.first,
             mortgageError = mortgage.second,
         )
@@ -190,10 +205,22 @@ class CalculatorViewModel(
             AppPage.CONVERTER -> _state.update {
                 it.copy(page = AppPage.CONVERTER, converterPage = null, showHistory = false)
             }
-            AppPage.SETTINGS -> _state.update {
-                it.copy(page = AppPage.SETTINGS, showHistory = false)
-            }
+            AppPage.SETTINGS -> openSettings()
         }
+    }
+
+    private var settingsReturnPage: AppPage = AppPage.BASIC
+
+    /** 打开设置页，并记住来处，返回时回到原页面（科学 / 换算 / 详情页）。 */
+    fun openSettings() {
+        val current = _state.value.page
+        if (current != AppPage.SETTINGS) settingsReturnPage = current
+        _state.update { it.copy(page = AppPage.SETTINGS, showHistory = false) }
+    }
+
+    fun closeSettings() {
+        val target = if (settingsReturnPage == AppPage.SETTINGS) AppPage.BASIC else settingsReturnPage
+        _state.update { it.copy(page = target) }
     }
 
     fun toggleHistory() {
@@ -220,8 +247,13 @@ class CalculatorViewModel(
 
     fun setVoiceEnabled(enabled: Boolean) {
         settingsStore.setVoiceEnabled(enabled)
-        if (!enabled) speech.stop()
         _state.update { it.copy(voiceEnabled = enabled) }
+        if (enabled) {
+            // 开启时立即播报一句，让用户马上确认语音播报真的生效。
+            speech.speak(VoiceText.voiceEnabledSpeech())
+        } else {
+            speech.stop()
+        }
     }
 
     private fun pushState() {
@@ -238,6 +270,7 @@ class CalculatorViewModel(
                 expression = session.expression,
                 evaluated = session.evaluated,
                 error = session.error,
+                errorTick = if (session.error != null) it.errorTick + 1 else it.errorTick,
                 mode = session.mode,
                 angle = session.angle,
                 rmbText = rmb,
@@ -275,8 +308,9 @@ class CalculatorViewModel(
             ConverterPage.RADIX -> _state.update { it.copy(converterPage = page, radixError = null) }
             else -> {
                 val category = ConversionTables.byId(page.categoryId ?: return) ?: return
-                val fromId = category.defaultFromId
-                val toId = category.defaultToId
+                val saved = settingsStore.loadUnitSelection(category.id)
+                val fromId = saved?.first?.takeIf { category.unit(it) != null } ?: category.defaultFromId
+                val toId = saved?.second?.takeIf { category.unit(it) != null } ?: category.defaultToId
                 val toText = category.convert(fromId, toId, 1.0)?.let { ConversionFormatter.format(it) }.orEmpty()
                 _state.update { st ->
                     st.copy(
@@ -309,10 +343,12 @@ class CalculatorViewModel(
 
     fun selectUnitFrom(unitId: String) {
         _state.update { recomputeUnitFrom(it.copy(unitFromId = unitId)) }
+        persistUnitSelection()
     }
 
     fun selectUnitTo(unitId: String) {
         _state.update { recomputeUnitFrom(it.copy(unitToId = unitId)) }
+        persistUnitSelection()
     }
 
     fun swapUnits() {
@@ -326,6 +362,12 @@ class CalculatorViewModel(
             )
             recomputeUnitFrom(swapped)
         }
+        persistUnitSelection()
+    }
+
+    private fun persistUnitSelection() {
+        val st = _state.value
+        settingsStore.saveUnitSelection(st.unitCategoryId, st.unitFromId, st.unitToId)
     }
 
     private fun recomputeUnitFrom(st: CalculatorUiState): CalculatorUiState {
@@ -388,6 +430,13 @@ class CalculatorViewModel(
 
     private fun updateMortgage(st: CalculatorUiState): CalculatorUiState {
         val (result, err) = calcMortgage(st.mortgageAmountText, st.mortgageRateText, st.mortgageYearsText)
+        if (result != null) {
+            settingsStore.saveMortgageInputs(
+                st.mortgageAmountText.trim(),
+                st.mortgageRateText.trim(),
+                st.mortgageYearsText.trim(),
+            )
+        }
         return st.copy(mortgageResult = result, mortgageError = err)
     }
 
@@ -427,20 +476,38 @@ class CalculatorViewModel(
 
     fun selectFxFrom(code: String) {
         _state.update { st ->
-            st.copy(
-                fxFromCode = code,
-                fxToText = fxConverted(st.fxTable, st.fxFromText, code, st.fxToCode),
-            )
+            if (st.fxToCode == code) {
+                st.copy(
+                    fxFromCode = code,
+                    fxToCode = st.fxFromCode,
+                    fxToText = fxConverted(st.fxTable, st.fxFromText, code, st.fxFromCode),
+                )
+            } else {
+                st.copy(
+                    fxFromCode = code,
+                    fxToText = fxConverted(st.fxTable, st.fxFromText, code, st.fxToCode),
+                )
+            }
         }
+        persistFxPair()
     }
 
     fun selectFxTo(code: String) {
         _state.update { st ->
-            st.copy(
-                fxToCode = code,
-                fxToText = fxConverted(st.fxTable, st.fxFromText, st.fxFromCode, code),
-            )
+            if (st.fxFromCode == code) {
+                st.copy(
+                    fxToCode = code,
+                    fxFromCode = st.fxToCode,
+                    fxToText = fxConverted(st.fxTable, st.fxFromText, st.fxToCode, code),
+                )
+            } else {
+                st.copy(
+                    fxToCode = code,
+                    fxToText = fxConverted(st.fxTable, st.fxFromText, st.fxFromCode, code),
+                )
+            }
         }
+        persistFxPair()
     }
 
     fun swapFxCurrencies() {
@@ -452,6 +519,12 @@ class CalculatorViewModel(
                 fxToText = st.fxFromText,
             )
         }
+        persistFxPair()
+    }
+
+    private fun persistFxPair() {
+        val st = _state.value
+        settingsStore.saveFxPair(st.fxFromCode, st.fxToCode)
     }
 
     fun onFxRateDraftChange(code: String, text: String) {
@@ -526,6 +599,9 @@ class CalculatorViewModel(
             "sin(", "cos(", "tan(", "asin(", "acos(", "atan(",
             "ln(", "log(", "exp(", "pow10(", "sqrt(", "sqr(", "abs(", "mod(",
         )
+
+        private fun isSupportedCurrency(code: String): Boolean =
+            ExchangeRateTable.DEFAULT_CURRENCIES.any { it.code == code }
 
         fun factory(
             store: HistoryStore,
