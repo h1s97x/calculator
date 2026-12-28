@@ -41,7 +41,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -354,6 +353,14 @@ private fun UnitPage(state: CalculatorUiState, viewModel: CalculatorViewModel) {
             )
         }
 
+        AnimatedVisibility(
+            visible = state.unitError != null,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+        ) {
+            ErrorBanner(text = state.unitError.orEmpty())
+        }
+
         Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             PressableSurface(
                 onClick = { viewModel.swapUnits() },
@@ -378,14 +385,6 @@ private fun UnitPage(state: CalculatorUiState, viewModel: CalculatorViewModel) {
                 selected = toUnit,
                 onSelectUnit = { pickerTarget = UnitTarget.TO },
             )
-        }
-
-        AnimatedVisibility(
-            visible = state.unitError != null,
-            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
-        ) {
-            ErrorBanner(text = state.unitError.orEmpty())
         }
 
         Text(
@@ -532,6 +531,13 @@ private fun RadixPage(state: CalculatorUiState, viewModel: CalculatorViewModel) 
             fontSize = 12.sp,
             color = c.mutedText,
         )
+        AnimatedVisibility(
+            visible = state.radixError != null,
+            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+        ) {
+            ErrorBanner(text = state.radixError.orEmpty())
+        }
         RADIX_ORDER.forEachIndexed { index, base ->
             StaggerReveal(index) {
                 CalcCard(
@@ -578,13 +584,6 @@ private fun RadixPage(state: CalculatorUiState, viewModel: CalculatorViewModel) 
                     )
                 }
             }
-        }
-        AnimatedVisibility(
-            visible = state.radixError != null,
-            enter = fadeIn(tween(180)) + expandVertically(tween(200)),
-            exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
-        ) {
-            ErrorBanner(text = state.radixError.orEmpty())
         }
         Text(
             text = "十进制可输入 0-9，二进制仅 0-1，八进制 0-7，十六进制 0-9 与 A-F。",
@@ -900,7 +899,7 @@ private fun ExchangePage(state: CalculatorUiState, viewModel: CalculatorViewMode
                         color = if (updated) c.successSoft else c.accentSoft,
                     ) {
                         Text(
-                            text = if (updated) "已联网更新" else "内置离线",
+                            text = if (updated) "已更新" else "内置离线",
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                             color = if (updated) c.success else c.onAccentSoft,
                             fontSize = 11.sp,
@@ -927,7 +926,7 @@ private fun ExchangePage(state: CalculatorUiState, viewModel: CalculatorViewMode
                     exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
                 ) {
                     val message = state.fxMessage.orEmpty()
-                    val isError = message.startsWith("刷新失败")
+                    val isError = !message.startsWith("汇率已更新")
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1120,22 +1119,39 @@ private fun RateRow(
         } else {
             val draft = state.fxRateDrafts[info.code]
                 ?: state.fxTable.rate(info.code)?.let { ConversionFormatter.format(it, 6) }.orEmpty()
-            OutlinedTextField(
-                value = draft,
-                onValueChange = { viewModel.onFxRateDraftChange(info.code, it) },
-                modifier = Modifier.width(116.dp),
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                textStyle = TextStyle(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.End,
-                    color = c.digitContent,
-                    fontFeatureSettings = "tnum",
-                ),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                colors = calcFieldColors(),
-            )
+            val invalid = draft.isNotBlank() &&
+                draft.trim().toDoubleOrNull()?.let { it.isFinite() && it > 0.0 } != true
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { viewModel.onFxRateDraftChange(info.code, it) },
+                    modifier = Modifier.width(116.dp),
+                    singleLine = true,
+                    isError = invalid,
+                    shape = RoundedCornerShape(12.dp),
+                    textStyle = TextStyle(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.End,
+                        color = c.digitContent,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = calcFieldColors(),
+                )
+                AnimatedVisibility(
+                    visible = invalid,
+                    enter = fadeIn(tween(140)),
+                    exit = fadeOut(tween(100)),
+                ) {
+                    Text(
+                        text = "需为大于 0 的数字",
+                        color = c.error,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
         }
     }
 }

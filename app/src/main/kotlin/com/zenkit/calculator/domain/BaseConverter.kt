@@ -21,8 +21,13 @@ object BaseConverter {
     fun convert(input: String, fromBase: Int): Result {
         val text = input.trim()
         if (text.isEmpty()) return Result.Empty
-        val allowed = if (fromBase == 10) "输入不合法（仅支持 0-9 和负号）" else
-            "输入不合法（仅支持 ${baseName(fromBase)} 进制字符）"
+        val allowed = when (fromBase) {
+            2 -> "输入不合法：二进制只能输入 0 和 1"
+            8 -> "输入不合法：八进制只能输入 0-7"
+            10 -> "输入不合法：十进制只能输入 0-9 和负号"
+            16 -> "输入不合法：十六进制只能输入 0-9 与 A-F"
+            else -> "输入不合法：含有 ${baseName(fromBase)} 进制不支持的字符"
+        }
         val normalized = text.uppercase()
         val n = try {
             BigInteger(normalized, fromBase)
