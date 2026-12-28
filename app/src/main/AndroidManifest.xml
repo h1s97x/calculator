@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 仅用于用户手动触发「汇率联网刷新」，应用默认不发起任何网络请求 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".CalculatorApplication"
         android:allowBackup="true"

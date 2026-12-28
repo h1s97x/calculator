@@ -1,0 +1,122 @@
+package com.zenkit.calculator.domain
+
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ConversionTablesTest {
+
+    private fun assertConvert(category: ConversionCategory, from: String, to: String, value: Double, expected: Double, tol: Double = 1e-9) {
+        val result = category.convert(from, to, value)
+        assertNotNull(result, "$from -> $to 无结果")
+        assertTrue(abs(result - expected) <= tol * maxOf(1.0, abs(expected)), "$from -> $to: 期望 $expected，实际 $result")
+    }
+
+    @Test
+    fun lengthConversions() {
+        val c = ConversionTables.LENGTH
+        assertConvert(c, "m", "cm", 1.0, 100.0)
+        assertConvert(c, "km", "m", 1.0, 1000.0)
+        assertConvert(c, "in", "cm", 1.0, 2.54)
+        assertConvert(c, "ft", "m", 1.0, 0.3048)
+        assertConvert(c, "mi", "m", 1.0, 1609.344)
+        assertConvert(c, "cm", "m", 100.0, 1.0)
+        assertConvert(c, "m", "m", 3.0, 3.0)
+    }
+
+    @Test
+    fun areaConversions() {
+        val c = ConversionTables.AREA
+        assertConvert(c, "ha", "m2", 1.0, 10000.0)
+        assertConvert(c, "mu", "m2", 1.0, 2000.0 / 3.0)
+        assertConvert(c, "m2", "ha", 10000.0, 1.0)
+        assertConvert(c, "km2", "m2", 1.0, 1e6)
+        assertConvert(c, "m2", "ft2", 1.0, 10.7639104167, 1e-6)
+    }
+
+    @Test
+    fun volumeConversions() {
+        val c = ConversionTables.VOLUME
+        assertConvert(c, "l", "ml", 1.0, 1000.0)
+        assertConvert(c, "m3", "l", 1.0, 1000.0)
+        assertConvert(c, "gal", "l", 1.0, 3.785411784)
+        assertConvert(c, "cm3", "ml", 5.0, 5.0)
+    }
+
+    @Test
+    fun weightConversions() {
+        val c = ConversionTables.WEIGHT
+        assertConvert(c, "kg", "g", 1.0, 1000.0)
+        assertConvert(c, "jin", "g", 1.0, 500.0)
+        assertConvert(c, "lb", "g", 1.0, 453.59237)
+        assertConvert(c, "oz", "g", 1.0, 28.349523125)
+        assertConvert(c, "t", "kg", 1.0, 1000.0)
+    }
+
+    @Test
+    fun temperatureAffineConversions() {
+        val c = ConversionTables.TEMPERATURE
+        assertConvert(c, "c", "f", 0.0, 32.0)
+        assertConvert(c, "c", "f", 100.0, 212.0)
+        assertConvert(c, "f", "c", 32.0, 0.0)
+        assertConvert(c, "f", "c", 212.0, 100.0)
+        assertConvert(c, "c", "k", 0.0, 273.15)
+        assertConvert(c, "k", "c", 273.15, 0.0)
+        assertConvert(c, "k", "f", 273.15, 32.0)
+        assertConvert(c, "c", "f", -40.0, -40.0)
+    }
+
+    @Test
+    fun speedConversions() {
+        val c = ConversionTables.SPEED
+        assertConvert(c, "ms", "kmh", 1.0, 3.6)
+        assertConvert(c, "kmh", "ms", 36.0, 10.0)
+        assertConvert(c, "mph", "kmh", 1.0, 1.609344)
+        assertConvert(c, "kn", "kmh", 1.0, 1.852)
+        assertConvert(c, "fts", "ms", 1.0, 0.3048)
+    }
+
+    @Test
+    fun pressureConversions() {
+        val c = ConversionTables.PRESSURE
+        assertConvert(c, "atm", "pa", 1.0, 101325.0)
+        assertConvert(c, "atm", "kpa", 1.0, 101.325)
+        assertConvert(c, "mpa", "kpa", 1.0, 1000.0)
+        assertConvert(c, "bar", "kpa", 1.0, 100.0)
+        assertConvert(c, "psi", "kpa", 1.0, 6.894757293168)
+        assertConvert(c, "mmhg", "pa", 760.0, 101325.0144354, 1e-9)
+    }
+
+    @Test
+    fun powerConversions() {
+        val c = ConversionTables.POWER
+        assertConvert(c, "kw", "w", 1.0, 1000.0)
+        assertConvert(c, "mw", "kw", 1.0, 1000.0)
+        assertConvert(c, "hp", "w", 1.0, 735.49875)
+        assertConvert(c, "ihp", "w", 1.0, 745.699871582)
+    }
+
+    @Test
+    fun invalidUnitsAndValues() {
+        val c = ConversionTables.LENGTH
+        assertNull(c.convert("m", "unknown", 1.0))
+        assertNull(c.convert("unknown", "m", 1.0))
+        assertNull(c.convert("m", "cm", Double.NaN))
+        assertNull(ConversionTables.byId("unknown"))
+        assertEquals(8, ConversionTables.all.size)
+        assertEquals(ConversionTables.LENGTH, ConversionTables.byId("length"))
+    }
+
+    @Test
+    fun formatting() {
+        assertEquals("100", ConversionFormatter.format(100.0))
+        assertEquals("13.986", ConversionFormatter.format(13.986013986014, 4))
+        assertEquals("0.0052", ConversionFormatter.format(0.0052, 6))
+        assertEquals("0", ConversionFormatter.format(-0.0))
+        assertEquals("1e-7", ConversionFormatter.format(1e-7))
+        assertEquals("错误", ConversionFormatter.format(Double.NaN))
+    }
+}

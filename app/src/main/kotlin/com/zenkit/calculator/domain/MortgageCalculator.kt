@@ -1,0 +1,71 @@
+package com.zenkit.calculator.domain
+
+import kotlin.math.pow
+
+/**
+ * 房贷计算：等额本息与等额本金。
+ */
+object MortgageCalculator {
+
+    data class EqualInstallment(
+        val monthlyPayment: Double,
+        val totalInterest: Double,
+        val totalPayment: Double,
+    )
+
+    data class EqualPrincipal(
+        val firstMonthPayment: Double,
+        val monthlyDecrease: Double,
+        val totalInterest: Double,
+        val totalPayment: Double,
+    )
+
+    data class Result(
+        val months: Int,
+        val equalInstallment: EqualInstallment,
+        val equalPrincipal: EqualPrincipal,
+    )
+
+    /**
+     * @param principal 贷款总额（元），必须 > 0
+     * @param annualRatePercent 年利率（百分数，如 3.1 表示 3.1%），必须 >= 0
+     * @param years 贷款年限，必须为 1..100 的整数
+     * @return 参数非法时返回 null
+     */
+    fun calculate(principal: Double, annualRatePercent: Double, years: Int): Result? {
+        if (!principal.isFinite() || principal <= 0.0) return null
+        if (!annualRatePercent.isFinite() || annualRatePercent < 0.0 || annualRatePercent > 100.0) return null
+        if (years !in 1..100) return null
+
+        val months = years * 12
+        val monthlyRate = annualRatePercent / 100.0 / 12.0
+
+        val monthlyPayment = if (monthlyRate == 0.0) {
+            principal / months
+        } else {
+            val factor = (1.0 + monthlyRate).pow(months)
+            principal * monthlyRate * factor / (factor - 1.0)
+        }
+        val installmentTotal = monthlyPayment * months
+
+        val monthlyPrincipal = principal / months
+        val firstMonthPayment = monthlyPrincipal + principal * monthlyRate
+        val monthlyDecrease = monthlyPrincipal * monthlyRate
+        val principalInterest = monthlyRate * principal * (months + 1) / 2.0
+
+        return Result(
+            months = months,
+            equalInstallment = EqualInstallment(
+                monthlyPayment = monthlyPayment,
+                totalInterest = installmentTotal - principal,
+                totalPayment = installmentTotal,
+            ),
+            equalPrincipal = EqualPrincipal(
+                firstMonthPayment = firstMonthPayment,
+                monthlyDecrease = monthlyDecrease,
+                totalInterest = principalInterest,
+                totalPayment = principal + principalInterest,
+            ),
+        )
+    }
+}
