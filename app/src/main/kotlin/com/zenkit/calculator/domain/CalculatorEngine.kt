@@ -17,7 +17,10 @@ sealed interface EvalResult {
 
 object CalculatorEngine {
 
-    private val FUNCTIONS = setOf("sin", "cos", "tan", "asin", "acos", "atan", "ln", "log", "sqrt", "mod", "abs")
+    private val FUNCTIONS = setOf(
+        "sin", "cos", "tan", "asin", "acos", "atan",
+        "ln", "log", "exp", "pow10", "sqrt", "sqr", "mod", "abs",
+    )
 
     // 数值越小优先级越高。
     private val PREC = mapOf(
@@ -55,6 +58,7 @@ object CalculatorEngine {
 
     private val NUMBER_REGEX = Regex("""^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?""")
     private val WORD_REGEX = Regex("""^[a-zA-Z]+""")
+    private val DIGIT_RUN_REGEX = Regex("""^\d+""")
 
     fun normalize(input: String): String = input
         .replace(Regex("""\s+"""), "")
@@ -86,19 +90,29 @@ object CalculatorEngine {
             if (ch in 'a'..'z' || ch in 'A'..'Z') {
                 val rest = s.substring(i)
                 val m = WORD_REGEX.find(rest) ?: return ErrorCode.SYNTAX
-                val word = m.value
+                var word = m.value
+                var consumed = word.length
+                val afterWord = rest.substring(consumed)
+                if (afterWord.isNotEmpty() && afterWord[0].isDigit()) {
+                    val digits = DIGIT_RUN_REGEX.find(afterWord)?.value.orEmpty()
+                    if ((word + digits) in FUNCTIONS) {
+                        word += digits
+                        consumed += digits.length
+                    }
+                }
                 when {
                     word == "pi" -> out.add(Token.Const(Math.PI))
                     word == "e" -> out.add(Token.Const(Math.E))
                     word in FUNCTIONS -> out.add(Token.Func(word))
                     else -> return ErrorCode.UNKNOWN
                 }
-                i += word.length
+                i += consumed
                 continue
             }
             when (ch) {
                 '+', '-', '*', '/', '^' -> out.add(Token.Op(ch.toString()))
                 '%' -> out.add(Token.Op("pct", postfix = true))
+                '!' -> out.add(Token.Op("!", postfix = true))
                 '(' -> out.add(Token.Lp)
                 ')' -> out.add(Token.Rp)
                 ',' -> out.add(Token.Comma)
@@ -262,6 +276,9 @@ object CalculatorEngine {
             "ln" -> if (x <= 0) ErrorCode.DOMAIN else Math.log(x)
             "log" -> if (x <= 0) ErrorCode.DOMAIN else Math.log10(x)
             "sqrt" -> if (x < 0) ErrorCode.DOMAIN else Math.sqrt(x)
+            "sqr" -> x * x
+            "exp" -> Math.exp(x)
+            "pow10" -> Math.pow(10.0, x)
             "abs" -> Math.abs(x)
             "mod" -> {
                 val b = args[1]
@@ -269,6 +286,19 @@ object CalculatorEngine {
             }
             else -> ErrorCode.UNKNOWN
         }
+    }
+
+    /** 阶乘：仅支持 0..170 的整数，其它返回 DOMAIN。 */
+    private fun factorial(x: Double): Any /* Double | ErrorCode */ {
+        if (x < 0 || x != Math.floor(x) || x > 170) return ErrorCode.DOMAIN
+        var r = 1.0
+        var i = 2
+        val n = x.toInt()
+        while (i <= n) {
+            r *= i
+            i += 1
+        }
+        return if (r.isFinite()) r else ErrorCode.DOMAIN
     }
 
     private fun evaluateRpn(rpn: List<RpnItem>, angle: Angle): EvalResult {
@@ -283,20 +313,28 @@ object CalculatorEngine {
                     repeat(expected) { args.add(0, st.removeLast()) }
                     val r = applyFunction(item.name, args, angle)
                     if (r is ErrorCode) return EvalResult.Err(r)
-                    st.addLast(r as Double)
+                    val v = r as Double
+                    if (!v.isFinite()) return EvalResult.Err(ErrorCode.DOMAIN)
+                    st.addLast(v)
                 }
                 is RpnItem.Op -> {
                     val op = item.op
-                    if (op == "neg" || op == "pos" || op == "pct") {
+                    if (op == "neg" || op == "pos" || op == "pct" || op == "!") {
                         if (st.size < 1) return EvalResult.Err(ErrorCode.SYNTAX)
                         val a = st.removeLast()
-                        st.addLast(
-                            when (op) {
-                                "neg" -> -a
-                                "pct" -> a / 100.0
-                                else -> a
-                            }
-                        )
+                        if (op == "!") {
+                            val f = factorial(a)
+                            if (f is ErrorCode) return EvalResult.Err(f)
+                            st.addLast(f as Double)
+                        } else {
+                            st.addLast(
+                                when (op) {
+                                    "neg" -> -a
+                                    "pct" -> a / 100.0
+                                    else -> a
+                                }
+                            )
+                        }
                         continue
                     }
                     if (st.size < 2) return EvalResult.Err(ErrorCode.SYNTAX)

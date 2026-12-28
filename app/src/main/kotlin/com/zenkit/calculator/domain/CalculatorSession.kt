@@ -173,6 +173,6 @@ class CalculatorSession(
     companion object {
         private val OPERATORS = setOf("+", "-", "×", "÷", "*", "/", "^", "%")
         private val NEW_EXPRESSION_STARTS = Regex("^[0-9.]$")
-        private val FN_FRAGMENT = Regex("(?:sin|cos|tan|asin|acos|atan|ln|log|sqrt|mod|abs)\\($")
+        private val FN_FRAGMENT = Regex("(?:sin|cos|tan|asin|acos|atan|ln|log|exp|pow10|sqrt|sqr|mod|abs)\\($")
     }
 }
