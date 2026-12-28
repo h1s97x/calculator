@@ -1,60 +1,113 @@
 package com.zenkit.calculator.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zenkit.calculator.ui.components.PressableSurface
+import com.zenkit.calculator.ui.theme.LocalCalcColors
 
 @Composable
 fun CalculatorApp(viewModel: CalculatorViewModel) {
     val state by viewModel.state.collectAsState()
+    val c = LocalCalcColors.current
 
+    BackHandler(enabled = state.page != AppPage.SETTINGS && state.showHistory) {
+        viewModel.toggleHistory()
+    }
     BackHandler(enabled = state.page == AppPage.SETTINGS) {
-        viewModel.selectPage(AppPage.BASIC)
+        viewModel.closeSettings()
     }
     BackHandler(enabled = state.page == AppPage.CONVERTER && state.converterPage != null) {
         viewModel.closeConverterPage()
     }
 
-    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
-        Column(
+    val section = when (state.page) {
+        AppPage.BASIC, AppPage.SCIENTIFIC -> 0
+        AppPage.CONVERTER -> 1
+        AppPage.SETTINGS -> 2
+    }
+
+    Scaffold(
+        containerColor = c.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+    ) { padding ->
+        AnimatedContent(
+            targetState = section,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-        ) {
-            if (state.page == AppPage.SETTINGS) {
-                SettingsHeader(onBack = { viewModel.selectPage(AppPage.BASIC) })
-                SettingsScreen(state = state, viewModel = viewModel)
-            } else {
-                TopModeBar(
-                    current = state.page,
-                    onSelect = { viewModel.selectPage(it) },
-                    onSettings = { viewModel.selectPage(AppPage.SETTINGS) },
-                )
-                when (state.page) {
-                    AppPage.BASIC, AppPage.SCIENTIFIC -> CalculatorScreen(state = state, viewModel = viewModel)
-                    AppPage.CONVERTER -> ConverterScreen(state = state, viewModel = viewModel)
-                    AppPage.SETTINGS -> Unit
+            transitionSpec = {
+                val direction = if (targetState > initialState) 1 else -1
+                (slideInHorizontally(tween(280)) { direction * it / 5 } + fadeIn(tween(220, delayMillis = 30))) togetherWith
+                    (slideOutHorizontally(tween(220)) { -direction * it / 8 } + fadeOut(tween(150)))
+            },
+            label = "sectionTransition",
+        ) { sec ->
+            when (sec) {
+                0 -> Column(modifier = Modifier.fillMaxSize()) {
+                    TopModeBar(
+                        current = if (state.page == AppPage.SCIENTIFIC) AppPage.SCIENTIFIC else AppPage.BASIC,
+                        onSelect = { viewModel.selectPage(it) },
+                        onSettings = { viewModel.openSettings() },
+                    )
+                    CalculatorScreen(
+                        state = state,
+                        viewModel = viewModel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    )
                 }
+                1 -> Column(modifier = Modifier.fillMaxSize()) {
+                    TopModeBar(
+                        current = AppPage.CONVERTER,
+                        onSelect = { viewModel.selectPage(it) },
+                        onSettings = { viewModel.openSettings() },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        ConverterScreen(state = state, viewModel = viewModel)
+                    }
+                }
+                else -> SettingsScreen(state = state, viewModel = viewModel)
             }
         }
     }
@@ -66,28 +119,47 @@ private fun TopModeBar(
     onSelect: (AppPage) -> Unit,
     onSettings: () -> Unit,
 ) {
+    val c = LocalCalcColors.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        ModeTab("基础", selected = current == AppPage.BASIC, modifier = Modifier.weight(1f)) {
-            onSelect(AppPage.BASIC)
+        Surface(
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(999.dp),
+            color = c.card,
+            border = BorderStroke(1.dp, c.divider.copy(alpha = 0.55f)),
+        ) {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                ModeTab("基础", selected = current == AppPage.BASIC, modifier = Modifier.weight(1f)) {
+                    onSelect(AppPage.BASIC)
+                }
+                ModeTab("科学", selected = current == AppPage.SCIENTIFIC, modifier = Modifier.weight(1f)) {
+                    onSelect(AppPage.SCIENTIFIC)
+                }
+                ModeTab("换算", selected = current == AppPage.CONVERTER, modifier = Modifier.weight(1f)) {
+                    onSelect(AppPage.CONVERTER)
+                }
+            }
         }
-        ModeTab("科学", selected = current == AppPage.SCIENTIFIC, modifier = Modifier.weight(1f)) {
-            onSelect(AppPage.SCIENTIFIC)
-        }
-        ModeTab("换算", selected = current == AppPage.CONVERTER, modifier = Modifier.weight(1f)) {
-            onSelect(AppPage.CONVERTER)
-        }
-        TextButton(onClick = onSettings) {
-            Text(
-                text = "设置",
-                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
-                fontSize = 14.sp,
-            )
+        PressableSurface(
+            onClick = onSettings,
+            modifier = Modifier.size(42.dp),
+            shape = CircleShape,
+            color = c.card,
+            pressedColor = c.cardAlt,
+            pressedScale = 0.92f,
+            onClickLabel = "设置",
+        ) {
+            Box(modifier = Modifier.size(42.dp), contentAlignment = Alignment.Center) {
+                TuneIcon(modifier = Modifier.size(20.dp), color = c.mutedText)
+            }
         }
     }
 }
@@ -99,43 +171,76 @@ private fun ModeTab(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
+    val c = LocalCalcColors.current
+    val background by animateColorAsState(
+        targetValue = if (selected) c.accentSoft else Color.Transparent,
+        animationSpec = tween(180),
+        label = "tabBg",
+    )
+    val foreground by animateColorAsState(
+        targetValue = if (selected) c.onAccentSoft else c.mutedText,
+        animationSpec = tween(180),
+        label = "tabFg",
+    )
+    PressableSurface(
+        onClick = { if (!selected) onClick() },
+        modifier = modifier.height(36.dp),
         shape = RoundedCornerShape(999.dp),
-        color = if (selected) scheme.primary.copy(alpha = 0.16f) else Color.Transparent,
+        color = background,
+        pressedColor = if (selected) c.accentSoft else c.cardAlt,
+        pressedScale = 0.96f,
     ) {
         Box(
-            modifier = Modifier.padding(vertical = 9.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(36.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
-                color = if (selected) scheme.primary else scheme.onBackground.copy(alpha = 0.72f),
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                fontSize = 16.sp,
+                color = foreground,
+                fontSize = 14.sp,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
             )
         }
     }
 }
 
+/** 自绘滑杆「设置」图标，避免额外引入图标依赖。 */
 @Composable
-private fun SettingsHeader(onBack: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(onClick = onBack) {
-            Text("← 返回", fontSize = 15.sp)
+private fun TuneIcon(
+    modifier: Modifier = Modifier,
+    color: Color,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val strokeWidth = 1.9.dp.toPx()
+        val rows = listOf(0.24f to 0.64f, 0.5f to 0.36f, 0.76f to 0.56f)
+        rows.forEach { (y, knobX) ->
+            val yPx = h * y
+            val centerX = w * knobX
+            val gap = w * 0.16f
+            drawLine(
+                color = color,
+                start = Offset(w * 0.12f, yPx),
+                end = Offset(centerX - gap, yPx),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = color,
+                start = Offset(centerX + gap, yPx),
+                end = Offset(w * 0.88f, yPx),
+                strokeWidth = strokeWidth,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(
+                color = color,
+                radius = w * 0.11f,
+                center = Offset(centerX, yPx),
+            )
         }
-        Text(
-            text = "设置",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
     }
 }

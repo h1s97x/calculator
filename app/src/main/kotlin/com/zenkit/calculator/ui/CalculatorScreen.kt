@@ -1,32 +1,54 @@
 package com.zenkit.calculator.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.calculator.domain.Angle
@@ -34,6 +56,10 @@ import com.zenkit.calculator.domain.ErrorCode
 import com.zenkit.calculator.domain.HistoryRecord
 import com.zenkit.calculator.domain.Mode
 import com.zenkit.calculator.domain.ScientificKeypad
+import com.zenkit.calculator.ui.components.CalcCard
+import com.zenkit.calculator.ui.components.PressableSurface
+import com.zenkit.calculator.ui.components.rememberHaptics
+import com.zenkit.calculator.ui.theme.LocalCalcColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -126,96 +152,6 @@ fun errorMessage(code: ErrorCode?): String = when (code) {
     null -> ""
 }
 
-@Composable
-fun CalculatorScreen(state: CalculatorUiState, viewModel: CalculatorViewModel) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-    ) {
-        DisplayArea(
-            history = state.history,
-            expressionLine = state.expressionLine,
-            display = if (state.error != null) errorMessage(state.error) else state.display,
-            isError = state.error != null,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.mode == Mode.SCIENTIFIC) {
-                Text(
-                    text = "角度 ${angleLabel(state.angle)}",
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-                    fontSize = 12.sp,
-                    modifier = Modifier.padding(end = 8.dp),
-                )
-            }
-            TextButton(onClick = { viewModel.toggleRmb() }) {
-                Text(if (state.showRmb) "隐藏大写" else "大写", fontSize = 14.sp)
-            }
-            TextButton(onClick = { viewModel.toggleHistory() }) {
-                Text(if (state.showHistory) "键盘" else "历史", fontSize = 14.sp)
-            }
-        }
-
-        if (state.showRmb) {
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp),
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-            ) {
-                Text(
-                    text = "大写：" + (state.rmbText ?: "—"),
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-
-        if (state.showHistory) {
-            HistoryPanel(
-                history = state.history,
-                onReplay = { viewModel.replay(it) },
-                onClear = { viewModel.clearHistory() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 4.dp),
-            )
-        } else {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(top = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (state.mode == Mode.SCIENTIFIC) {
-                    KeyRows(
-                        rows = scientificRows(state.inv, state.angle),
-                        onKey = { viewModel.press(it.press) },
-                        columns = 5,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    KeyRows(
-                        rows = STANDARD_ROWS,
-                        onKey = { viewModel.press(it.press) },
-                        columns = 4,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-}
-
 private fun angleLabel(angle: Angle): String = when (angle) {
     Angle.DEG -> "DEG"
     Angle.RAD -> "RAD"
@@ -223,88 +159,345 @@ private fun angleLabel(angle: Angle): String = when (angle) {
 }
 
 @Composable
-private fun DisplayArea(
-    history: List<HistoryRecord>,
-    expressionLine: String,
-    display: String,
-    isError: Boolean,
+fun CalculatorScreen(
+    state: CalculatorUiState,
+    viewModel: CalculatorViewModel,
+    modifier: Modifier = Modifier,
 ) {
+    val c = LocalCalcColors.current
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 104.dp)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.Bottom,
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
     ) {
-        if (history.isNotEmpty()) {
-            history.take(3).reversed().forEach { record ->
-                Text(
-                    text = "${record.expression} = ${record.value}",
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.38f),
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.End,
+        DisplayCard(state = state)
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (state.mode == Mode.SCIENTIFIC) {
+                ActionChip(
+                    label = "角度 ${angleLabel(state.angle)}",
+                    active = true,
+                    onClick = { viewModel.press("ANGLE") },
                 )
             }
+            Spacer(Modifier.weight(1f))
+            ActionChip(
+                label = "大写",
+                active = state.showRmb,
+                onClick = { viewModel.toggleRmb() },
+            )
+            ActionChip(
+                label = if (state.showHistory) "键盘" else "历史",
+                active = state.showHistory,
+                onClick = { viewModel.toggleHistory() },
+            )
         }
-        Spacer(Modifier.height(4.dp))
+
+        AnimatedVisibility(
+            visible = state.showRmb,
+            enter = expandVertically(tween(220)) + fadeIn(tween(200)),
+            exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+        ) {
+            CalcCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 10.dp),
+                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "大写金额",
+                        fontSize = 12.sp,
+                        color = c.mutedText,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    AnimatedContent(
+                        targetState = state.rmbText ?: "—",
+                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                        label = "rmbText",
+                    ) { text ->
+                        Text(
+                            text = text,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.digitContent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                        )
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .padding(top = 6.dp, bottom = 8.dp),
+        ) {
+            AnimatedContent(
+                targetState = state.showHistory,
+                transitionSpec = {
+                    (fadeIn(tween(200)) + scaleIn(tween(220), initialScale = 0.97f)) togetherWith
+                        (fadeOut(tween(120)) + scaleOut(tween(150), targetScale = 0.98f))
+                },
+                modifier = Modifier.fillMaxSize(),
+                label = "historySwitch",
+            ) { showHistory ->
+                if (showHistory) {
+                    HistoryPanel(
+                        history = state.history,
+                        onReplay = { viewModel.replay(it) },
+                        onClear = { viewModel.clearHistory() },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    KeypadArea(
+                        state = state,
+                        onKey = { viewModel.press(it) },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActionChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val c = LocalCalcColors.current
+    val bg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) c.accentSoft else c.card,
+        animationSpec = tween(180),
+        label = "chipBg",
+    )
+    val fg by androidx.compose.animation.animateColorAsState(
+        targetValue = if (active) c.onAccentSoft else c.mutedText,
+        animationSpec = tween(180),
+        label = "chipFg",
+    )
+    PressableSurface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = bg,
+        pressedColor = if (active) c.accentSoft else c.cardAlt,
+        pressedScale = 0.94f,
+    ) {
         Text(
-            text = expressionLine,
-            modifier = Modifier.fillMaxWidth(),
-            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
-            fontSize = 20.sp,
+            text = label,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            color = fg,
+            fontSize = 13.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = display,
-            modifier = Modifier.fillMaxWidth(),
-            color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onBackground,
-            fontSize = when {
-                display.length > 16 -> 28.sp
-                display.length > 10 -> 38.sp
-                else -> 52.sp
-            },
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.End,
         )
     }
 }
 
 @Composable
-private fun KeyRows(
-    rows: List<List<CalcKey>>,
-    onKey: (CalcKey) -> Unit,
-    columns: Int,
+private fun DisplayCard(state: CalculatorUiState) {
+    val c = LocalCalcColors.current
+    val haptics = rememberHaptics()
+    val shake = remember { Animatable(0f) }
+
+    LaunchedEffect(state.errorTick) {
+        if (state.error != null) {
+            haptics.reject()
+            shake.snapTo(0f)
+            shake.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 420
+                    -12f at 45
+                    12f at 100
+                    -9f at 160
+                    9f at 220
+                    -5f at 280
+                    5f at 340
+                    0f at 420
+                },
+            )
+        }
+    }
+
+    CalcCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(28.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+    ) {
+        ExpressionLine(text = state.expressionLine)
+        Spacer(Modifier.height(2.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .graphicsLayer { translationX = shake.value.dp.toPx() },
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            AnimatedContent(
+                targetState = if (state.error != null) "err:${state.error.name}" else "val:${state.display}",
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(220)) { it / 3 }) togetherWith
+                        (fadeOut(tween(120)) + slideOutVertically(tween(140)) { -it / 4 })
+                },
+                contentAlignment = Alignment.CenterEnd,
+                label = "displayValue",
+            ) { target ->
+                if (target.startsWith("err:")) {
+                    val code = runCatching { ErrorCode.valueOf(target.removePrefix("err:")) }
+                        .getOrDefault(ErrorCode.UNKNOWN)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = c.errorSoft,
+                    ) {
+                        Text(
+                            text = errorMessage(code),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            color = c.error,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                } else {
+                    val value = target.removePrefix("val:")
+                    Text(
+                        text = value,
+                        color = c.digitContent,
+                        fontSize = when {
+                            value.length > 16 -> 30.sp
+                            value.length > 11 -> 38.sp
+                            else -> 52.sp
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.End,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressionLine(text: String) {
+    val c = LocalCalcColors.current
+    Box(
+        modifier = Modifier.fillMaxWidth().height(26.dp),
+        contentAlignment = Alignment.CenterEnd,
+    ) {
+        AnimatedContent(
+            targetState = text,
+            transitionSpec = {
+                (fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 2 }) togetherWith fadeOut(tween(100))
+            },
+            contentAlignment = Alignment.CenterEnd,
+            label = "expressionLine",
+        ) { line ->
+            val scroll = rememberScrollState()
+            LaunchedEffect(line, scroll.maxValue) {
+                if (scroll.maxValue > 0) scroll.animateScrollTo(scroll.maxValue)
+            }
+            Text(
+                text = line,
+                modifier = Modifier.horizontalScroll(scroll),
+                color = c.mutedText,
+                fontSize = 18.sp,
+                maxLines = 1,
+                softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeypadArea(
+    state: CalculatorUiState,
+    onKey: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    AnimatedContent(
+        targetState = state.mode,
+        transitionSpec = {
+            (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.96f)) togetherWith
+                (fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 0.98f))
+        },
+        modifier = modifier,
+        label = "keypadMode",
+    ) { mode ->
+        if (mode == Mode.SCIENTIFIC) {
+            KeyGrid(
+                rows = scientificRows(state.inv, state.angle),
+                columns = 5,
+                compact = true,
+                onKey = { onKey(it.press) },
+            )
+        } else {
+            KeyGrid(
+                rows = STANDARD_ROWS,
+                columns = 4,
+                compact = false,
+                onKey = { onKey(it.press) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun KeyGrid(
+    rows: List<List<CalcKey>>,
+    columns: Int,
+    compact: Boolean,
+    onKey: (CalcKey) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hGap = if (compact) 9.dp else 12.dp
+    val vGap = if (compact) 9.dp else 12.dp
+    val maxKey = if (compact) 76.dp else 92.dp
+    BoxWithConstraints(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.Center,
     ) {
-        for (row in rows) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (key in row) {
-                    KeyButton(
-                        key = key,
-                        compact = columns >= 5,
-                        onClick = { onKey(key) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                    )
+        val byWidth = (maxWidth - hGap * (columns - 1).toFloat()) / columns.toFloat()
+        val byHeight = (maxHeight - vGap * (rows.size - 1).toFloat()) / rows.size.toFloat()
+        val keySize = minOf(byWidth, byHeight, maxKey).coerceAtLeast(40.dp)
+        Column(
+            modifier = Modifier
+                .width(keySize * columns.toFloat() + hGap * (columns - 1).toFloat())
+                .height(keySize * rows.size.toFloat() + vGap * (rows.size - 1).toFloat()),
+            verticalArrangement = Arrangement.spacedBy(vGap),
+        ) {
+            rows.forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(keySize),
+                    horizontalArrangement = Arrangement.spacedBy(hGap),
+                ) {
+                    row.forEach { key ->
+                        KeyButton(
+                            key = key,
+                            compact = compact,
+                            onClick = { onKey(key) },
+                            modifier = Modifier.size(keySize),
+                        )
+                    }
                 }
             }
         }
@@ -318,58 +511,100 @@ private fun KeyButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val c = LocalCalcColors.current
     val background: Color
+    val pressed: Color
     val content: Color
     if (key.highlighted) {
-        background = scheme.primary
-        content = scheme.onPrimary
+        background = c.accent
+        pressed = c.equalKeyPressed
+        content = c.onAccent
     } else {
         when (key.kind) {
             KeyKind.DIGIT -> {
-                background = scheme.surface
-                content = scheme.onSurface
+                background = c.digitKey
+                pressed = c.digitKeyPressed
+                content = c.digitContent
             }
             KeyKind.OP -> {
-                background = scheme.primary.copy(alpha = 0.18f)
-                content = scheme.onBackground
+                background = c.operatorKey
+                pressed = c.operatorKeyPressed
+                content = c.operatorContent
             }
             KeyKind.FUNC -> {
-                background = scheme.surface
-                content = scheme.onSurface
+                background = c.functionKey
+                pressed = c.functionKeyPressed
+                content = c.functionContent
             }
             KeyKind.UTIL -> {
-                background = scheme.surface
-                content = scheme.onSurface.copy(alpha = 0.78f)
+                background = c.utilKey
+                pressed = c.utilKeyPressed
+                content = c.utilContent
             }
             KeyKind.EQUAL -> {
-                background = scheme.primary
-                content = scheme.onPrimary
+                background = c.equalKey
+                pressed = c.equalKeyPressed
+                content = c.equalContent
             }
         }
     }
-    Surface(
+    PressableSurface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
+        shape = CircleShape,
         color = background,
-        contentColor = content,
+        pressedColor = pressed,
+        pressedScale = 0.93f,
+        repeatable = key.press == "⌫",
+        onClickLabel = keyAccessibilityLabel(key),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
                 text = key.label,
-                fontSize = when {
-                    compact && key.label.length > 4 -> 12.sp
-                    compact && key.label.length > 2 -> 14.sp
-                    compact -> 17.sp
-                    key.label.length > 3 -> 15.sp
-                    else -> 22.sp
+                color = content,
+                fontSize = keyFontSize(key, compact),
+                fontWeight = if (key.kind == KeyKind.UTIL || key.kind == KeyKind.EQUAL) {
+                    FontWeight.SemiBold
+                } else {
+                    FontWeight.Medium
                 },
-                fontWeight = FontWeight.Medium,
                 maxLines = 1,
+                softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"),
             )
         }
     }
+}
+
+private fun keyFontSize(key: CalcKey, compact: Boolean): TextUnit {
+    val length = key.label.length
+    return if (compact) {
+        when {
+            length >= 5 -> 11.sp
+            length == 4 -> 12.sp
+            length == 3 -> 14.sp
+            length == 2 -> 16.sp
+            else -> 19.sp
+        }
+    } else {
+        when {
+            length >= 3 -> 17.sp
+            length == 2 -> 22.sp
+            key.label == "." -> 32.sp
+            else -> 28.sp
+        }
+    }
+}
+
+private fun keyAccessibilityLabel(key: CalcKey): String = when (key.press) {
+    "AC" -> "清空"
+    "⌫" -> "删除最后一个字符，长按连续删除"
+    "=" -> "等于"
+    "+" -> "加"
+    "-" -> "减"
+    "×" -> "乘"
+    "÷" -> "除"
+    else -> key.label
 }
 
 @Composable
@@ -379,46 +614,103 @@ private fun HistoryPanel(
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    val c = LocalCalcColors.current
+    val haptics = rememberHaptics()
+    CalcCard(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(26.dp),
+        contentPadding = PaddingValues(0.dp),
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "历史记录",
-                    modifier = Modifier.weight(1f),
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = c.digitContent,
                 )
-                TextButton(onClick = onClear) { Text("清空") }
+                Text(
+                    text = if (history.isEmpty()) "算完后会自动保存在这里" else "点按任意一条可回填继续计算",
+                    fontSize = 12.sp,
+                    color = c.mutedText,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
-            if (history.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
+            if (history.isNotEmpty()) {
+                PressableSurface(
+                    onClick = {
+                        haptics.select()
+                        onClear()
+                    },
+                    shape = RoundedCornerShape(999.dp),
+                    color = c.cardAlt,
+                    pressedColor = c.divider,
+                    pressedScale = 0.94f,
                 ) {
                     Text(
-                        text = "暂无历史记录",
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        text = "清空",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.mutedText,
                     )
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    items(history) { record ->
-                        HistoryRow(record = record, onClick = { onReplay(record) })
+            }
+        }
+        if (history.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .size(68.dp)
+                            .background(c.cardAlt, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "历史",
+                            color = c.faintText,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
                     }
+                    Text(
+                        text = "暂无历史记录",
+                        modifier = Modifier.padding(top = 14.dp),
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = c.mutedText,
+                    )
+                    Text(
+                        text = "完成一次计算后会自动保存在这里",
+                        modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
+                        fontSize = 12.sp,
+                        color = c.faintText,
+                    )
+                }
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(
+                    items = history,
+                    key = { index, record -> "${record.timestamp}-${record.expression}-$index" },
+                ) { _, record ->
+                    HistoryRow(
+                        record = record,
+                        onClick = { onReplay(record) },
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
@@ -426,34 +718,50 @@ private fun HistoryPanel(
 }
 
 @Composable
-private fun HistoryRow(record: HistoryRecord, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 8.dp),
-        horizontalAlignment = Alignment.End,
+private fun HistoryRow(
+    record: HistoryRecord,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalCalcColors.current
+    PressableSurface(
+        onClick = onClick,
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = c.cardAlt,
+        pressedColor = c.divider,
+        pressedScale = 0.985f,
     ) {
-        Text(
-            text = "${record.expression} =",
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = record.value,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = "${historyMeta(record)}  ${formatTime(record.timestamp)}",
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
-            fontSize = 11.sp,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            Text(
+                text = "${record.expression} =",
+                color = c.mutedText,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            Text(
+                text = record.value,
+                color = c.digitContent,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+            Text(
+                text = "${historyMeta(record)}  ·  ${formatTime(record.timestamp)}",
+                color = c.faintText,
+                fontSize = 11.sp,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
     }
 }
 
