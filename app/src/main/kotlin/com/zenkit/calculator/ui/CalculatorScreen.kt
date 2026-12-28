@@ -9,23 +9,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,13 +33,19 @@ import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.ErrorCode
 import com.zenkit.calculator.domain.HistoryRecord
 import com.zenkit.calculator.domain.Mode
+import com.zenkit.calculator.domain.ScientificKeypad
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
 private enum class KeyKind { DIGIT, OP, FUNC, EQUAL, UTIL }
 
-private data class CalcKey(val label: String, val press: String = label, val kind: KeyKind = KeyKind.DIGIT)
+private data class CalcKey(
+    val label: String,
+    val press: String = label,
+    val kind: KeyKind = KeyKind.DIGIT,
+    val highlighted: Boolean = false,
+)
 
 private val STANDARD_ROWS: List<List<CalcKey>> = listOf(
     listOf(
@@ -72,27 +73,47 @@ private val STANDARD_ROWS: List<List<CalcKey>> = listOf(
     ),
 )
 
-private val SCIENTIFIC_ROWS: List<List<CalcKey>> = listOf(
+private fun sciKey(id: String, inv: Boolean, kind: KeyKind = KeyKind.FUNC): CalcKey {
+    val (label, press) = ScientificKeypad.resolve(id, inv)
+    return CalcKey(label, press, kind)
+}
+
+/**
+ * 科学模式 5×5 布局：
+ * sin cos tan log ln / ( ) inv rad-deg ! / AC % ⌫ ÷ ^ / π e √ × − / 00 0 . + =
+ */
+private fun scientificRows(inv: Boolean, angle: Angle): List<List<CalcKey>> = listOf(
     listOf(
-        CalcKey("sin", "sin(", KeyKind.FUNC),
-        CalcKey("cos", "cos(", KeyKind.FUNC),
-        CalcKey("tan", "tan(", KeyKind.FUNC),
-        CalcKey("ln", "ln(", KeyKind.FUNC),
-        CalcKey("log", "log(", KeyKind.FUNC),
-    ),
-    listOf(
-        CalcKey("asin", "asin(", KeyKind.FUNC),
-        CalcKey("acos", "acos(", KeyKind.FUNC),
-        CalcKey("atan", "atan(", KeyKind.FUNC),
-        CalcKey("√", "sqrt(", KeyKind.FUNC),
-        CalcKey("xʸ", "^", KeyKind.OP),
+        sciKey("sin", inv), sciKey("cos", inv), sciKey("tan", inv),
+        sciKey("log", inv), sciKey("ln", inv),
     ),
     listOf(
         CalcKey("(", "(", KeyKind.FUNC),
         CalcKey(")", ")", KeyKind.FUNC),
+        CalcKey("inv", "inv", KeyKind.UTIL, highlighted = inv),
+        CalcKey(angleLabel(angle), "ANGLE", KeyKind.UTIL),
+        CalcKey("!", "!", KeyKind.OP),
+    ),
+    listOf(
+        CalcKey("AC", "AC", KeyKind.UTIL),
+        CalcKey("%", "%", KeyKind.OP),
+        CalcKey("⌫", "⌫", KeyKind.UTIL),
+        CalcKey("÷", "÷", KeyKind.OP),
+        CalcKey("^", "^", KeyKind.OP),
+    ),
+    listOf(
         CalcKey("π", "π", KeyKind.FUNC),
         CalcKey("e", "e", KeyKind.FUNC),
-        CalcKey("mod", "mod(", KeyKind.FUNC),
+        sciKey("sqrt", inv),
+        CalcKey("×", "×", KeyKind.OP),
+        CalcKey("−", "-", KeyKind.OP),
+    ),
+    listOf(
+        CalcKey("00"),
+        CalcKey("0"),
+        CalcKey("."),
+        CalcKey("+", "+", KeyKind.OP),
+        CalcKey("=", "=", KeyKind.EQUAL),
     ),
 )
 
@@ -105,101 +126,89 @@ fun errorMessage(code: ErrorCode?): String = when (code) {
     null -> ""
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalculatorScreen(viewModel: CalculatorViewModel) {
-    val state by viewModel.state.collectAsState()
+fun CalculatorScreen(state: CalculatorUiState, viewModel: CalculatorViewModel) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        DisplayArea(
+            history = state.history,
+            expressionLine = state.expressionLine,
+            display = if (state.error != null) errorMessage(state.error) else state.display,
+            isError = state.error != null,
+        )
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = { Text("计算器", fontWeight = FontWeight.SemiBold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-                actions = {
-                    TextButton(onClick = { viewModel.toggleMode() }) {
-                        Text(if (state.mode == Mode.STANDARD) "科学" else "标准")
-                    }
-                    TextButton(onClick = { viewModel.toggleRmb() }) {
-                        Text(if (state.showRmb) "隐藏大写" else "大写")
-                    }
-                    TextButton(onClick = { viewModel.toggleHistory() }) {
-                        Text(if (state.showHistory) "键盘" else "历史")
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            DisplayArea(
-                expressionLine = state.expressionLine,
-                display = if (state.error != null) errorMessage(state.error) else state.display,
-                isError = state.error != null,
-            )
-
-            if (state.mode == Mode.SCIENTIFIC && !state.showHistory) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    TextButton(onClick = { viewModel.cycleAngle() }) {
-                        Text("角度 ${angleLabel(state.angle)}")
-                    }
-                }
-            }
-
-            if (state.showRmb) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                ) {
-                    Text(
-                        text = "大写：" + (state.rmbText ?: "—"),
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            Spacer(Modifier.width(1.dp))
-
-            if (state.showHistory) {
-                HistoryPanel(
-                    history = state.history,
-                    onReplay = { viewModel.replay(it) },
-                    onClear = { viewModel.clearHistory() },
-                    modifier = Modifier.weight(1f),
+            if (state.mode == Mode.SCIENTIFIC) {
+                Text(
+                    text = "角度 ${angleLabel(state.angle)}",
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state.mode == Mode.SCIENTIFIC) {
-                        KeyRows(
-                            rows = SCIENTIFIC_ROWS,
-                            onKey = { viewModel.press(it.press) },
-                            modifier = Modifier.weight(0.9f),
-                        )
-                    }
+            }
+            TextButton(onClick = { viewModel.toggleRmb() }) {
+                Text(if (state.showRmb) "隐藏大写" else "大写", fontSize = 14.sp)
+            }
+            TextButton(onClick = { viewModel.toggleHistory() }) {
+                Text(if (state.showHistory) "键盘" else "历史", fontSize = 14.sp)
+            }
+        }
+
+        if (state.showRmb) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 2.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Text(
+                    text = "大写：" + (state.rmbText ?: "—"),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+
+        if (state.showHistory) {
+            HistoryPanel(
+                history = state.history,
+                onReplay = { viewModel.replay(it) },
+                onClear = { viewModel.clearHistory() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 4.dp),
+            )
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (state.mode == Mode.SCIENTIFIC) {
+                    KeyRows(
+                        rows = scientificRows(state.inv, state.angle),
+                        onKey = { viewModel.press(it.press) },
+                        columns = 5,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
                     KeyRows(
                         rows = STANDARD_ROWS,
                         onKey = { viewModel.press(it.press) },
-                        modifier = Modifier.weight(2.1f),
+                        columns = 4,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -214,15 +223,34 @@ private fun angleLabel(angle: Angle): String = when (angle) {
 }
 
 @Composable
-private fun DisplayArea(expressionLine: String, display: String, isError: Boolean) {
+private fun DisplayArea(
+    history: List<HistoryRecord>,
+    expressionLine: String,
+    display: String,
+    isError: Boolean,
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 110.dp)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .heightIn(min = 104.dp)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.End,
-        verticalArrangement = Arrangement.Center,
+        verticalArrangement = Arrangement.Bottom,
     ) {
+        if (history.isNotEmpty()) {
+            history.take(3).reversed().forEach { record ->
+                Text(
+                    text = "${record.expression} = ${record.value}",
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.38f),
+                    fontSize = 14.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
+        Spacer(Modifier.height(4.dp))
         Text(
             text = expressionLine,
             modifier = Modifier.fillMaxWidth(),
@@ -254,6 +282,7 @@ private fun DisplayArea(expressionLine: String, display: String, isError: Boolea
 private fun KeyRows(
     rows: List<List<CalcKey>>,
     onKey: (CalcKey) -> Unit,
+    columns: Int,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -270,6 +299,7 @@ private fun KeyRows(
                 for (key in row) {
                     KeyButton(
                         key = key,
+                        compact = columns >= 5,
                         onClick = { onKey(key) },
                         modifier = Modifier
                             .weight(1f)
@@ -284,45 +314,57 @@ private fun KeyRows(
 @Composable
 private fun KeyButton(
     key: CalcKey,
+    compact: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = MaterialTheme.colorScheme
     val background: Color
     val content: Color
-    when (key.kind) {
-        KeyKind.DIGIT -> {
-            background = scheme.surface
-            content = scheme.onSurface
-        }
-        KeyKind.OP -> {
-            background = scheme.primary.copy(alpha = 0.18f)
-            content = scheme.onBackground
-        }
-        KeyKind.FUNC -> {
-            background = scheme.surface
-            content = scheme.onSurface
-        }
-        KeyKind.UTIL -> {
-            background = scheme.surface
-            content = scheme.onSurface.copy(alpha = 0.75f)
-        }
-        KeyKind.EQUAL -> {
-            background = scheme.primary
-            content = scheme.onPrimary
+    if (key.highlighted) {
+        background = scheme.primary
+        content = scheme.onPrimary
+    } else {
+        when (key.kind) {
+            KeyKind.DIGIT -> {
+                background = scheme.surface
+                content = scheme.onSurface
+            }
+            KeyKind.OP -> {
+                background = scheme.primary.copy(alpha = 0.18f)
+                content = scheme.onBackground
+            }
+            KeyKind.FUNC -> {
+                background = scheme.surface
+                content = scheme.onSurface
+            }
+            KeyKind.UTIL -> {
+                background = scheme.surface
+                content = scheme.onSurface.copy(alpha = 0.78f)
+            }
+            KeyKind.EQUAL -> {
+                background = scheme.primary
+                content = scheme.onPrimary
+            }
         }
     }
     Surface(
         onClick = onClick,
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(if (compact) 14.dp else 18.dp),
         color = background,
         contentColor = content,
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = key.label,
-                fontSize = if (key.label.length > 3) 15.sp else 22.sp,
+                fontSize = when {
+                    compact && key.label.length > 4 -> 12.sp
+                    compact && key.label.length > 2 -> 14.sp
+                    compact -> 17.sp
+                    key.label.length > 3 -> 15.sp
+                    else -> 22.sp
+                },
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
             )
@@ -393,7 +435,7 @@ private fun HistoryRow(record: HistoryRecord, onClick: () -> Unit) {
         horizontalAlignment = Alignment.End,
     ) {
         Text(
-            text = nextHistoryExpression(record),
+            text = "${record.expression} =",
             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
             fontSize = 14.sp,
             maxLines = 1,
@@ -415,15 +457,13 @@ private fun HistoryRow(record: HistoryRecord, onClick: () -> Unit) {
     }
 }
 
-private fun nextHistoryExpression(record: HistoryRecord): String = "${record.expression} ="
-
 private fun historyMeta(record: HistoryRecord): String {
     val angle = when (record.angle) {
         Angle.DEG -> "DEG"
         Angle.RAD -> "RAD"
         Angle.GRAD -> "GRAD"
     }
-    return if (record.mode == Mode.SCIENTIFIC) "科学 $angle" else "标准"
+    return if (record.mode == Mode.SCIENTIFIC) "科学 $angle" else "基础"
 }
 
 private fun formatTime(timestamp: Long): String =

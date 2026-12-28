@@ -6,17 +6,48 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.calculator.data.HistoryStore
+import com.zenkit.calculator.data.InMemorySettingsStore
+import com.zenkit.calculator.data.NoopSpeechAnnouncer
+import com.zenkit.calculator.data.SettingsStore
+import com.zenkit.calculator.data.SpeechAnnouncer
 import com.zenkit.calculator.domain.Angle
+import com.zenkit.calculator.domain.BaseConverter
 import com.zenkit.calculator.domain.CalculatorSession
+import com.zenkit.calculator.domain.ConversionFormatter
+import com.zenkit.calculator.domain.ConversionTables
 import com.zenkit.calculator.domain.ErrorCode
+import com.zenkit.calculator.domain.ExchangeRateFetcher
+import com.zenkit.calculator.domain.ExchangeRateRepository
+import com.zenkit.calculator.domain.ExchangeRateTable
 import com.zenkit.calculator.domain.HistoryRecord
 import com.zenkit.calculator.domain.Mode
+import com.zenkit.calculator.domain.MortgageCalculator
+import com.zenkit.calculator.domain.RefreshOutcome
 import com.zenkit.calculator.domain.RmbAmountFormatter
+import com.zenkit.calculator.domain.VoiceText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class AppPage { BASIC, SCIENTIFIC, CONVERTER, SETTINGS }
+
+enum class ConverterPage(val title: String, val categoryId: String?) {
+    EXCHANGE("汇率", null),
+    MORTGAGE("房贷", null),
+    LENGTH("长度", "length"),
+    AREA("面积", "area"),
+    VOLUME("体积", "volume"),
+    WEIGHT("重量", "weight"),
+    TEMPERATURE("温度", "temperature"),
+    SPEED("速度", "speed"),
+    PRESSURE("压强", "pressure"),
+    POWER("功率", "power"),
+    RADIX("进制", null),
+}
 
 data class CalculatorUiState(
     val expressionLine: String = "",
@@ -30,19 +61,66 @@ data class CalculatorUiState(
     val showHistory: Boolean = false,
     val showRmb: Boolean = false,
     val rmbText: String? = null,
+    // 顶部页面与科学键盘
+    val page: AppPage = AppPage.BASIC,
+    val inv: Boolean = false,
+    val voiceEnabled: Boolean = false,
+    // 换算
+    val converterPage: ConverterPage? = null,
+    val unitCategoryId: String = "length",
+    val unitFromId: String = "m",
+    val unitToId: String = "cm",
+    val unitFromText: String = "1",
+    val unitToText: String = "100",
+    val unitError: String? = null,
+    val radixValues: Map<Int, String> = mapOf(
+        10 to "10",
+        2 to "1010",
+        8 to "12",
+        16 to "A",
+    ),
+    val radixError: String? = null,
+    val mortgageAmountText: String = "100",
+    val mortgageRateText: String = "3.1",
+    val mortgageYearsText: String = "30",
+    val mortgageError: String? = null,
+    val mortgageResult: MortgageCalculator.Result? = null,
+    val fxTable: ExchangeRateTable = ExchangeRateTable.defaults(),
+    val fxFromCode: String = "CNY",
+    val fxToCode: String = "USD",
+    val fxFromText: String = "100",
+    val fxToText: String = "",
+    val fxRateDrafts: Map<String, String> = emptyMap(),
+    val fxRefreshing: Boolean = false,
+    val fxMessage: String? = null,
 )
 
 class CalculatorViewModel(
     private val store: HistoryStore,
+    private val settingsStore: SettingsStore = InMemorySettingsStore(),
+    rateFetcher: ExchangeRateFetcher? = null,
+    private val speech: SpeechAnnouncer = NoopSpeechAnnouncer,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel() {
 
     private val session = CalculatorSession(clock = clock)
+    private val exchangeRepository: ExchangeRateRepository
 
     private val _state = MutableStateFlow(CalculatorUiState())
     val state: StateFlow<CalculatorUiState> = _state.asStateFlow()
 
     init {
+        val cached = settingsStore.loadExchangeTable() ?: ExchangeRateTable.defaults(0L)
+        exchangeRepository = ExchangeRateRepository(rateFetcher, cached)
+        val mortgage = calcMortgage("100", "3.1", "30")
+        _state.value = _state.value.copy(
+            voiceEnabled = settingsStore.isVoiceEnabled(),
+            fxTable = cached,
+            fxToText = fxConverted(cached, "100", "CNY", "USD"),
+            fxRateDrafts = cached.cnyPerUnit.mapValues { (_, v) -> ConversionFormatter.format(v, 6) },
+            mortgageResult = mortgage.first,
+            mortgageError = mortgage.second,
+        )
         viewModelScope.launch {
             store.history.collect { records ->
                 _state.update { it.copy(history = records) }
@@ -50,36 +128,72 @@ class CalculatorViewModel(
         }
     }
 
+    // ---- 计算器 ----
+
     fun press(key: String) {
-        if (key in FUNCTION_KEYS && session.evaluated && session.error == null && session.lastResult != null) {
+        when (key) {
+            "inv" -> {
+                _state.update { it.copy(inv = !it.inv) }
+                return
+            }
+            "ANGLE" -> {
+                session.changeAngle(nextAngle(session.angle))
+                pushState()
+                return
+            }
+        }
+
+        val wrapsResult = key in FUNCTION_KEYS && session.evaluated && session.error == null && session.lastResult != null
+        if (wrapsResult) {
             // §4：求值后输入函数 → 用函数包裹结果。
             session.replaceExpression("$key${session.lastResult})")
-            pushState()
-            return
+        } else {
+            session.press(key)
         }
-        session.press(key)
-        if (key == "=" && session.error == null && session.evaluated) {
+        if (!wrapsResult && key == "=" && session.error == null && session.evaluated) {
             val record = session.history.firstOrNull()
             if (record != null) {
                 viewModelScope.launch { store.add(record) }
             }
         }
         pushState()
-    }
-
-    fun toggleMode() {
-        session.changeMode(if (session.mode == Mode.STANDARD) Mode.SCIENTIFIC else Mode.STANDARD)
-        pushState()
-    }
-
-    fun cycleAngle() {
-        val next = when (session.angle) {
-            Angle.DEG -> Angle.RAD
-            Angle.RAD -> Angle.GRAD
-            Angle.GRAD -> Angle.DEG
+        if (_state.value.voiceEnabled) {
+            speakKey(key)
         }
-        session.changeAngle(next)
-        pushState()
+    }
+
+    private fun speakKey(key: String) {
+        if (key == "=") {
+            if (session.error != null) {
+                speech.speak(VoiceText.errorSpeech())
+            } else {
+                speech.speak(VoiceText.resultSpeech(session.value))
+            }
+        } else {
+            VoiceText.keySpeech(key)?.let { speech.speak(it) }
+        }
+    }
+
+    private fun nextAngle(current: Angle): Angle = when (current) {
+        Angle.DEG -> Angle.RAD
+        Angle.RAD -> Angle.DEG
+        Angle.GRAD -> Angle.DEG
+    }
+
+    fun selectPage(page: AppPage) {
+        when (page) {
+            AppPage.BASIC, AppPage.SCIENTIFIC -> {
+                session.changeMode(if (page == AppPage.BASIC) Mode.STANDARD else Mode.SCIENTIFIC)
+                pushState()
+                _state.update { it.copy(page = page, showHistory = false) }
+            }
+            AppPage.CONVERTER -> _state.update {
+                it.copy(page = AppPage.CONVERTER, converterPage = null, showHistory = false)
+            }
+            AppPage.SETTINGS -> _state.update {
+                it.copy(page = AppPage.SETTINGS, showHistory = false)
+            }
+        }
     }
 
     fun toggleHistory() {
@@ -98,7 +212,16 @@ class CalculatorViewModel(
     fun replay(record: HistoryRecord) {
         session.replay(record)
         pushState()
-        _state.update { it.copy(showHistory = false) }
+        val page = if (session.mode == Mode.SCIENTIFIC) AppPage.SCIENTIFIC else AppPage.BASIC
+        _state.update { it.copy(showHistory = false, page = page) }
+    }
+
+    // ---- 设置 / 语音 ----
+
+    fun setVoiceEnabled(enabled: Boolean) {
+        settingsStore.setVoiceEnabled(enabled)
+        if (!enabled) speech.stop()
+        _state.update { it.copy(voiceEnabled = enabled) }
     }
 
     private fun pushState() {
@@ -118,6 +241,7 @@ class CalculatorViewModel(
                 mode = session.mode,
                 angle = session.angle,
                 rmbText = rmb,
+                inv = it.inv,
             )
         }
     }
@@ -133,14 +257,283 @@ class CalculatorViewModel(
         return RmbAmountFormatter.format(number)
     }
 
+    // ---- 换算：页面导航 ----
+
+    fun openConverterPage(page: ConverterPage) {
+        when (page) {
+            ConverterPage.EXCHANGE -> _state.update { st ->
+                st.copy(
+                    converterPage = page,
+                    fxToText = fxConverted(st.fxTable, st.fxFromText, st.fxFromCode, st.fxToCode),
+                    fxMessage = null,
+                )
+            }
+            ConverterPage.MORTGAGE -> _state.update { st ->
+                val (result, err) = calcMortgage(st.mortgageAmountText, st.mortgageRateText, st.mortgageYearsText)
+                st.copy(converterPage = page, mortgageResult = result, mortgageError = err)
+            }
+            ConverterPage.RADIX -> _state.update { it.copy(converterPage = page, radixError = null) }
+            else -> {
+                val category = ConversionTables.byId(page.categoryId ?: return) ?: return
+                val fromId = category.defaultFromId
+                val toId = category.defaultToId
+                val toText = category.convert(fromId, toId, 1.0)?.let { ConversionFormatter.format(it) }.orEmpty()
+                _state.update { st ->
+                    st.copy(
+                        converterPage = page,
+                        unitCategoryId = category.id,
+                        unitFromId = fromId,
+                        unitToId = toId,
+                        unitFromText = "1",
+                        unitToText = toText,
+                        unitError = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun closeConverterPage() {
+        _state.update { it.copy(converterPage = null) }
+    }
+
+    // ---- 单位换算 ----
+
+    fun onUnitFromTextChange(text: String) {
+        _state.update { recomputeUnitFrom(it.copy(unitFromText = text)) }
+    }
+
+    fun onUnitToTextChange(text: String) {
+        _state.update { recomputeUnitTo(it.copy(unitToText = text)) }
+    }
+
+    fun selectUnitFrom(unitId: String) {
+        _state.update { recomputeUnitFrom(it.copy(unitFromId = unitId)) }
+    }
+
+    fun selectUnitTo(unitId: String) {
+        _state.update { recomputeUnitFrom(it.copy(unitToId = unitId)) }
+    }
+
+    fun swapUnits() {
+        _state.update { st ->
+            val swapped = st.copy(
+                unitFromId = st.unitToId,
+                unitToId = st.unitFromId,
+                unitFromText = st.unitToText,
+                unitToText = st.unitFromText,
+                unitError = null,
+            )
+            recomputeUnitFrom(swapped)
+        }
+    }
+
+    private fun recomputeUnitFrom(st: CalculatorUiState): CalculatorUiState {
+        val category = ConversionTables.byId(st.unitCategoryId) ?: return st
+        val text = st.unitFromText.trim()
+        if (text.isEmpty()) return st.copy(unitToText = "", unitError = null)
+        val value = text.toDoubleOrNull()
+        if (value == null || !value.isFinite()) return st.copy(unitToText = "", unitError = "请输入有效数字")
+        val converted = category.convert(st.unitFromId, st.unitToId, value)
+            ?: return st.copy(unitToText = "", unitError = "无法换算该数值")
+        return st.copy(unitToText = ConversionFormatter.format(converted), unitError = null)
+    }
+
+    private fun recomputeUnitTo(st: CalculatorUiState): CalculatorUiState {
+        val category = ConversionTables.byId(st.unitCategoryId) ?: return st
+        val text = st.unitToText.trim()
+        if (text.isEmpty()) return st.copy(unitFromText = "", unitError = null)
+        val value = text.toDoubleOrNull()
+        if (value == null || !value.isFinite()) return st.copy(unitFromText = "", unitError = "请输入有效数字")
+        val converted = category.convert(st.unitToId, st.unitFromId, value)
+            ?: return st.copy(unitFromText = "", unitError = "无法换算该数值")
+        return st.copy(unitFromText = ConversionFormatter.format(converted), unitError = null)
+    }
+
+    // ---- 进制换算 ----
+
+    fun onRadixInputChange(base: Int, text: String) {
+        _state.update { st ->
+            val trimmed = text.trim()
+            val drafts = st.radixValues.toMutableMap()
+            drafts[base] = text
+            if (trimmed.isEmpty()) {
+                st.copy(
+                    radixValues = BaseConverter.BASES.associateWith { "" },
+                    radixError = null,
+                )
+            } else {
+                when (val r = BaseConverter.convert(trimmed, base)) {
+                    is BaseConverter.Result.Ok -> st.copy(radixValues = r.values, radixError = null)
+                    is BaseConverter.Result.Empty -> st.copy(radixValues = drafts, radixError = null)
+                    is BaseConverter.Result.Err -> st.copy(radixValues = drafts, radixError = r.message)
+                }
+            }
+        }
+    }
+
+    // ---- 房贷 ----
+
+    fun onMortgageAmountChange(text: String) {
+        _state.update { updateMortgage(it.copy(mortgageAmountText = text)) }
+    }
+
+    fun onMortgageRateChange(text: String) {
+        _state.update { updateMortgage(it.copy(mortgageRateText = text)) }
+    }
+
+    fun onMortgageYearsChange(text: String) {
+        _state.update { updateMortgage(it.copy(mortgageYearsText = text)) }
+    }
+
+    private fun updateMortgage(st: CalculatorUiState): CalculatorUiState {
+        val (result, err) = calcMortgage(st.mortgageAmountText, st.mortgageRateText, st.mortgageYearsText)
+        return st.copy(mortgageResult = result, mortgageError = err)
+    }
+
+    private fun calcMortgage(amountText: String, rateText: String, yearsText: String): Pair<MortgageCalculator.Result?, String?> {
+        val amountWan = amountText.trim().toDoubleOrNull()
+        val rate = rateText.trim().toDoubleOrNull()
+        val yearsRaw = yearsText.trim().toDoubleOrNull()
+        if (amountWan == null || rate == null || yearsRaw == null) {
+            return null to "请输入有效的贷款金额、年利率和年限"
+        }
+        if (amountWan <= 0.0 || rate < 0.0 || rate > 100.0 || yearsRaw <= 0.0 || yearsRaw % 1.0 != 0.0 || yearsRaw > 100.0) {
+            return null to "请输入有效数值（年限为 1-100 的整数）"
+        }
+        val result = MortgageCalculator.calculate(amountWan * 10000.0, rate, yearsRaw.toInt())
+        return if (result == null) null to "输入超出范围" else result to null
+    }
+
+    // ---- 汇率 ----
+
+    fun onFxFromTextChange(text: String) {
+        _state.update { st ->
+            st.copy(
+                fxFromText = text,
+                fxToText = fxConverted(st.fxTable, text, st.fxFromCode, st.fxToCode),
+            )
+        }
+    }
+
+    fun onFxToTextChange(text: String) {
+        _state.update { st ->
+            st.copy(
+                fxToText = text,
+                fxFromText = fxConverted(st.fxTable, text, st.fxToCode, st.fxFromCode),
+            )
+        }
+    }
+
+    fun selectFxFrom(code: String) {
+        _state.update { st ->
+            st.copy(
+                fxFromCode = code,
+                fxToText = fxConverted(st.fxTable, st.fxFromText, code, st.fxToCode),
+            )
+        }
+    }
+
+    fun selectFxTo(code: String) {
+        _state.update { st ->
+            st.copy(
+                fxToCode = code,
+                fxToText = fxConverted(st.fxTable, st.fxFromText, st.fxFromCode, code),
+            )
+        }
+    }
+
+    fun swapFxCurrencies() {
+        _state.update { st ->
+            st.copy(
+                fxFromCode = st.fxToCode,
+                fxToCode = st.fxFromCode,
+                fxFromText = st.fxToText,
+                fxToText = st.fxFromText,
+            )
+        }
+    }
+
+    fun onFxRateDraftChange(code: String, text: String) {
+        _state.update { st ->
+            val drafts = st.fxRateDrafts.toMutableMap()
+            drafts[code] = text
+            val trimmed = text.trim()
+            if (trimmed.isEmpty()) {
+                return@update st.copy(fxRateDrafts = drafts)
+            }
+            val parsed = trimmed.toDoubleOrNull()
+            if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
+                return@update st.copy(fxRateDrafts = drafts, fxMessage = "汇率需为大于 0 的数字")
+            }
+            val newTable = st.fxTable.withRate(code, parsed).copy(updatedAt = clock())
+            exchangeRepository.updateManual(newTable)
+            settingsStore.saveExchangeTable(newTable)
+            st.copy(
+                fxRateDrafts = drafts,
+                fxTable = newTable,
+                fxToText = fxConverted(newTable, st.fxFromText, st.fxFromCode, st.fxToCode),
+                fxMessage = null,
+            )
+        }
+    }
+
+    fun refreshExchangeRates() {
+        if (_state.value.fxRefreshing) return
+        _state.update { it.copy(fxRefreshing = true, fxMessage = null) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { exchangeRepository.refresh(clock()) }
+            when (outcome) {
+                is RefreshOutcome.Success -> {
+                    val table = outcome.table
+                    settingsStore.saveExchangeTable(table)
+                    _state.update { st ->
+                        val drafts = table.cnyPerUnit.mapValues { (_, v) -> ConversionFormatter.format(v, 6) }
+                        st.copy(
+                            fxTable = table,
+                            fxRateDrafts = drafts,
+                            fxToText = fxConverted(table, st.fxFromText, st.fxFromCode, st.fxToCode),
+                            fxRefreshing = false,
+                            fxMessage = "汇率已更新",
+                        )
+                    }
+                }
+                is RefreshOutcome.Failure -> _state.update { st ->
+                    st.copy(
+                        fxTable = outcome.cachedTable,
+                        fxRefreshing = false,
+                        fxMessage = "刷新失败：${outcome.message}，已使用本地缓存",
+                    )
+                }
+            }
+        }
+    }
+
+    private fun fxConverted(table: ExchangeRateTable, text: String, fromCode: String, toCode: String): String {
+        val amount = text.trim().toDoubleOrNull() ?: return ""
+        if (!amount.isFinite()) return ""
+        val converted = table.convert(amount, fromCode, toCode) ?: return ""
+        return ConversionFormatter.format(converted, 4)
+    }
+
+    override fun onCleared() {
+        speech.shutdown()
+        super.onCleared()
+    }
+
     companion object {
         private val FUNCTION_KEYS = setOf(
             "sin(", "cos(", "tan(", "asin(", "acos(", "atan(",
-            "ln(", "log(", "sqrt(", "abs(", "mod(",
+            "ln(", "log(", "exp(", "pow10(", "sqrt(", "sqr(", "abs(", "mod(",
         )
 
-        fun factory(store: HistoryStore): ViewModelProvider.Factory = viewModelFactory {
-            initializer { CalculatorViewModel(store) }
+        fun factory(
+            store: HistoryStore,
+            settingsStore: SettingsStore = InMemorySettingsStore(),
+            rateFetcher: ExchangeRateFetcher? = null,
+            speech: SpeechAnnouncer = NoopSpeechAnnouncer,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { CalculatorViewModel(store, settingsStore, rateFetcher, speech) }
         }
     }
 }
