@@ -297,6 +297,8 @@ class CalculatorViewModel(
             ConverterPage.EXCHANGE -> _state.update { st ->
                 st.copy(
                     converterPage = page,
+                    // 每次进入汇率页都按当前生效汇率重建草稿，避免上次未提交的非法输入残留。
+                    fxRateDrafts = st.fxTable.cnyPerUnit.mapValues { (_, v) -> ConversionFormatter.format(v, 6) },
                     fxToText = fxConverted(st.fxTable, st.fxFromText, st.fxFromCode, st.fxToCode),
                     fxMessage = null,
                 )
