@@ -56,32 +56,29 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
         viewModel.closeConverterPage()
     }
 
-    val section = when (state.page) {
-        AppPage.BASIC, AppPage.SCIENTIFIC -> 0
-        AppPage.CONVERTER -> 1
-        AppPage.SETTINGS -> 2
-    }
-
     Scaffold(
         containerColor = c.background,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
+        // 以页面为目标态、以「分区」为 contentKey：基础/科学同一分区不做整页转场，
+        // 同时保证转场时退出的旧页面仍按旧页面渲染（例如从科学页进设置，退出时不会闪成基础键盘）。
         AnimatedContent(
-            targetState = section,
+            targetState = state.page,
+            contentKey = { sectionOf(it) },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
             transitionSpec = {
-                val direction = if (targetState > initialState) 1 else -1
+                val direction = if (sectionOf(targetState) > sectionOf(initialState)) 1 else -1
                 (slideInHorizontally(tween(280)) { direction * it / 5 } + fadeIn(tween(220, delayMillis = 30))) togetherWith
                     (slideOutHorizontally(tween(220)) { -direction * it / 8 } + fadeOut(tween(150)))
             },
             label = "sectionTransition",
-        ) { sec ->
-            when (sec) {
-                0 -> Column(modifier = Modifier.fillMaxSize()) {
+        ) { page ->
+            when (page) {
+                AppPage.BASIC, AppPage.SCIENTIFIC -> Column(modifier = Modifier.fillMaxSize()) {
                     TopModeBar(
-                        current = if (state.page == AppPage.SCIENTIFIC) AppPage.SCIENTIFIC else AppPage.BASIC,
+                        current = page,
                         onSelect = { viewModel.selectPage(it) },
                         onSettings = { viewModel.openSettings() },
                     )
@@ -93,7 +90,7 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
                             .weight(1f),
                     )
                 }
-                1 -> Column(modifier = Modifier.fillMaxSize()) {
+                AppPage.CONVERTER -> Column(modifier = Modifier.fillMaxSize()) {
                     TopModeBar(
                         current = AppPage.CONVERTER,
                         onSelect = { viewModel.selectPage(it) },
@@ -107,10 +104,16 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
                         ConverterScreen(state = state, viewModel = viewModel)
                     }
                 }
-                else -> SettingsScreen(state = state, viewModel = viewModel)
+                AppPage.SETTINGS -> SettingsScreen(state = state, viewModel = viewModel)
             }
         }
     }
+}
+
+private fun sectionOf(page: AppPage): Int = when (page) {
+    AppPage.BASIC, AppPage.SCIENTIFIC -> 0
+    AppPage.CONVERTER -> 1
+    AppPage.SETTINGS -> 2
 }
 
 @Composable
