@@ -105,8 +105,9 @@ private fun sciKey(id: String, inv: Boolean, kind: KeyKind = KeyKind.FUNC): Calc
 }
 
 /**
- * 科学模式 5×5 布局：
- * sin cos tan log ln / ( ) inv rad-deg ! / AC % ⌫ ÷ ^ / π e √ × − / 00 0 . + =
+ * 科学模式 5 列 × 7 行布局：
+ * sin cos tan log ln / ( ) inv rad-deg ! / π e √ x² ^ / AC 7 8 9 ÷ /
+ * ⌫ 4 5 6 × / % 1 2 3 − / 00 0 . + =
  */
 private fun scientificRows(inv: Boolean, angle: Angle): List<List<CalcKey>> = listOf(
     listOf(
@@ -121,17 +122,25 @@ private fun scientificRows(inv: Boolean, angle: Angle): List<List<CalcKey>> = li
         CalcKey("!", "!", KeyKind.OP),
     ),
     listOf(
-        CalcKey("AC", "AC", KeyKind.UTIL),
-        CalcKey("%", "%", KeyKind.OP),
-        CalcKey("⌫", "⌫", KeyKind.UTIL),
-        CalcKey("÷", "÷", KeyKind.OP),
-        CalcKey("^", "^", KeyKind.OP),
-    ),
-    listOf(
         CalcKey("π", "π", KeyKind.FUNC),
         CalcKey("e", "e", KeyKind.FUNC),
         sciKey("sqrt", inv),
+        sciKey("sqr", inv),
+        CalcKey("^", "^", KeyKind.OP),
+    ),
+    listOf(
+        CalcKey("AC", "AC", KeyKind.UTIL),
+        CalcKey("7"), CalcKey("8"), CalcKey("9"),
+        CalcKey("÷", "÷", KeyKind.OP),
+    ),
+    listOf(
+        CalcKey("⌫", "⌫", KeyKind.UTIL),
+        CalcKey("4"), CalcKey("5"), CalcKey("6"),
         CalcKey("×", "×", KeyKind.OP),
+    ),
+    listOf(
+        CalcKey("%", "%", KeyKind.OP),
+        CalcKey("1"), CalcKey("2"), CalcKey("3"),
         CalcKey("−", "-", KeyKind.OP),
     ),
     listOf(
