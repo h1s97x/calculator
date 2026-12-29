@@ -28,7 +28,7 @@ data class ExchangeRateTable(
         if (!amount.isFinite()) return null
         val from = cnyPerUnit[fromCode] ?: return null
         val to = cnyPerUnit[toCode] ?: return null
-        if (from <= 0.0 || to <= 0.0) return null
+        if (!from.isFinite() || !to.isFinite() || from <= 0.0 || to <= 0.0) return null
         val result = amount * from / to
         return if (result.isFinite()) result else null
     }
@@ -91,22 +91,23 @@ data class ExchangeRateTable(
             ExchangeRateTable(LinkedHashMap(DEFAULT_RATES), updatedAt)
 
         /**
-         * 解析缓存文本；格式损坏或缺少有效汇率时返回 null（调用方回退内置默认表）。
+         * 解析缓存文本；格式损坏或缺少有效汇率时回退内置默认表，并把更新时间清零
+         * （内置默认汇率并非联网刷新结果，不能沿用旧的刷新时间）。
          * 缺失的币种用内置默认值补齐。
          */
         fun parseOrDefault(raw: String?, updatedAt: Long): ExchangeRateTable {
-            if (raw.isNullOrBlank()) return defaults(updatedAt)
+            if (raw.isNullOrBlank()) return defaults()
             val parsed = LinkedHashMap<String, Double>()
             var validEntries = 0
             for (line in raw.lines()) {
                 val trimmed = line.trim()
                 if (trimmed.isEmpty()) continue
                 val idx = trimmed.indexOf('=')
-                if (idx <= 0 || idx == trimmed.length - 1) return defaults(updatedAt)
+                if (idx <= 0 || idx == trimmed.length - 1) return defaults()
                 val code = trimmed.substring(0, idx).trim().uppercase()
                 val value = trimmed.substring(idx + 1).trim().toDoubleOrNull()
                 if (code !in DEFAULT_RATES.keys || value == null || !value.isFinite() || value <= 0.0) {
-                    return defaults(updatedAt)
+                    return defaults()
                 }
                 if (code == BASE_CODE) {
                     parsed[code] = 1.0
@@ -115,7 +116,7 @@ data class ExchangeRateTable(
                 }
                 validEntries += 1
             }
-            if (validEntries == 0) return defaults(updatedAt)
+            if (validEntries == 0) return defaults()
             val merged = LinkedHashMap<String, Double>()
             for (c in DEFAULT_CURRENCIES) {
                 merged[c.code] = if (c.code == BASE_CODE) 1.0 else parsed[c.code] ?: DEFAULT_RATES.getValue(c.code)
@@ -193,11 +194,13 @@ class ExchangeRateRepository(
             for (c in ExchangeRateTable.DEFAULT_CURRENCIES) {
                 if (c.code == ExchangeRateTable.BASE_CODE) continue
                 val fresh = fetched[c.code]
-                val fallback = current.cnyPerUnit[c.code] ?: ExchangeRateTable.DEFAULT_RATES.getValue(c.code)
+                // 当前表缺失或值非法时退回内置默认值，保证刷新后仍包含全部币种。
+                val fallback = current.cnyPerUnit[c.code]?.takeIf { it.isFinite() && it > 0.0 }
+                    ?: ExchangeRateTable.DEFAULT_RATES.getValue(c.code)
                 if (fresh != null && fresh.isFinite() && fresh > 0.0) {
                     merged[c.code] = fresh
                     freshCount += 1
-                } else if (fallback.isFinite() && fallback > 0.0) {
+                } else {
                     merged[c.code] = fallback
                 }
             }
