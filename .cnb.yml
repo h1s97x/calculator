@@ -1,4 +1,4 @@
-# CNB 流水线配置：推送到 main 后编译并运行单元测试，再用官方 tencentcom/git-sync 插件同步到 GitHub 同名仓库。
+# CNB 流水线配置：推送到 main 后编译、运行单元测试并做静态检查，再用官方 tencentcom/git-sync 插件同步到 GitHub 同名仓库。
 # 共享库 zenkit-common 通过 JitPack 坐标 com.github.h1s97x:common:v0.1.0 解析（首次解析需要联网），构建环境见 ci/android.Dockerfile。
 # 凭据（GITHUB_USERNAME / GITHUB_TOKEN）存放在密钥仓库 secret-env，通过 imports 引用。
 # sync_mode: rebase 保留 GitHub 侧平台文件，避免无条件 force 覆盖远端新提交。
@@ -6,7 +6,7 @@
 
 main:
   push:
-    # 推送 main 触发：编译 debug APK 并运行单元测试，构建环境见 ci/android.Dockerfile
+    # 推送 main 触发：编译 debug APK、运行单元测试并做 ktlint 静态检查，构建环境见 ci/android.Dockerfile
     - name: build-and-test
       docker:
         build:
@@ -18,7 +18,7 @@ main:
           script: |
             set -e
             chmod +x ./gradlew
-            ./gradlew :app:testDebugUnitTest :app:assembleDebug \
+            ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck \
               --no-daemon --console=plain
     # push 到 main 后自动同步到 GitHub（h1s97x/calculator）
     # 凭据（GITHUB_USERNAME / GITHUB_TOKEN）存放在密钥仓库 secret-env，通过 imports 引用
