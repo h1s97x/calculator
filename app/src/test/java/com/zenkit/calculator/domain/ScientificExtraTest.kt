@@ -10,13 +10,13 @@ class ScientificExtraTest {
     private fun assertValue(input: String, expected: String, angle: Angle = Angle.DEG) {
         val r = CalculatorEngine.evaluate(input, angle)
         assertTrue(r is EvalResult.Ok, "期望 $input 成功，实际 $r")
-        assertEquals(expected, CalculatorFormatter.format((r as EvalResult.Ok).value), "输入: $input")
+        assertEquals(expected, CalculatorFormatter.format(r.value), "输入: $input")
     }
 
     private fun assertError(input: String, code: ErrorCode) {
         val r = CalculatorEngine.evaluate(input, Angle.DEG)
         assertTrue(r is EvalResult.Err, "期望 $input 报错 $code，实际 $r")
-        assertEquals(code, (r as EvalResult.Err).code, "输入: $input")
+        assertEquals(code, r.code, "输入: $input")
     }
 
     @Test

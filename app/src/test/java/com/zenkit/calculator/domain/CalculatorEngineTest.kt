@@ -12,20 +12,20 @@ class CalculatorEngineTest {
     private fun assertValue(input: String, expected: String, angle: Angle = Angle.DEG) {
         val r = CalculatorEngine.evaluate(input, angle)
         assertTrue(r is EvalResult.Ok, "期望 $input 成功，实际 $r")
-        assertEquals(expected, CalculatorFormatter.format((r as EvalResult.Ok).value), "输入: $input")
+        assertEquals(expected, CalculatorFormatter.format(r.value), "输入: $input")
     }
 
     private fun assertApprox(input: String, expected: Double, tolerance: Double = 1e-12, angle: Angle = Angle.DEG) {
         val r = CalculatorEngine.evaluate(input, angle)
         assertTrue(r is EvalResult.Ok, "期望 $input 成功，实际 $r")
-        val v = (r as EvalResult.Ok).value
+        val v = r.value
         assertTrue(kotlin.math.abs(v - expected) <= tolerance, "输入 $input 期望 ≈$expected，实际 $v")
     }
 
     private fun assertError(input: String, code: ErrorCode, angle: Angle = Angle.DEG) {
         val r = CalculatorEngine.evaluate(input, angle)
         assertTrue(r is EvalResult.Err, "期望 $input 报错 $code，实际 $r")
-        assertEquals(code, (r as EvalResult.Err).code, "输入: $input")
+        assertEquals(code, r.code, "输入: $input")
     }
 
     // ---- percent ----

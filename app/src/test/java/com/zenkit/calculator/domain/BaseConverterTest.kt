@@ -9,7 +9,7 @@ class BaseConverterTest {
     private fun ok(input: String, base: Int): Map<Int, String> {
         val r = BaseConverter.convert(input, base)
         assertTrue(r is BaseConverter.Result.Ok, "期望 $input 成功，实际 $r")
-        return (r as BaseConverter.Result.Ok).values
+        return r.values
     }
 
     @Test

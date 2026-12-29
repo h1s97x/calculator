@@ -69,7 +69,7 @@ class ExchangeRateTest {
         val repo = ExchangeRateRepository(fetcher, initial)
         val outcome = repo.refresh(now = 999L)
         assertTrue(outcome is RefreshOutcome.Success)
-        val table = (outcome as RefreshOutcome.Success).table
+        val table = outcome.table
         assertEquals(999L, table.updatedAt)
         assertApprox(table.rate("USD"), 7.0)
         assertApprox(table.rate("EUR"), 7.5)
@@ -85,7 +85,6 @@ class ExchangeRateTest {
         val repo = ExchangeRateRepository(fetcher, initial)
         val outcome = repo.refresh(now = 999L)
         assertTrue(outcome is RefreshOutcome.Failure)
-        outcome as RefreshOutcome.Failure
         assertTrue(outcome.message.contains("网络不可用"))
         assertEquals(initial, outcome.cachedTable)
         assertEquals(initial, repo.current)
