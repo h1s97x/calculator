@@ -267,8 +267,19 @@ private fun DisplayCard(state: CalculatorUiState) {
         shape = RoundedCornerShape(28.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     ) {
+        // 刚求值的结果已在下方表达式与结果区展示，最近历史里跳过这一条，避免重复。
+        val recentHistory = if (state.evaluated && state.error == null) {
+            val latest = state.history.firstOrNull()
+            if (latest != null && latest.expression == state.expression && latest.value == state.display) {
+                state.history.drop(1)
+            } else {
+                state.history
+            }
+        } else {
+            state.history
+        }
         RecentHistoryLines(
-            history = state.history,
+            history = recentHistory,
             visible = state.recentHistoryExpanded,
         )
         ExpressionLine(text = state.expressionLine)
