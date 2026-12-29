@@ -13,10 +13,17 @@ class ScientificExtraTest {
         assertEquals(expected, CalculatorFormatter.format(r.value), "输入: $input")
     }
 
-    private fun assertError(input: String, code: ErrorCode) {
-        val r = CalculatorEngine.evaluate(input, Angle.DEG)
+    private fun assertError(input: String, code: ErrorCode, angle: Angle = Angle.DEG) {
+        val r = CalculatorEngine.evaluate(input, angle)
         assertTrue(r is EvalResult.Err, "期望 $input 报错 $code，实际 $r")
         assertEquals(code, r.code, "输入: $input")
+    }
+
+    private fun assertApprox(input: String, expected: Double, tolerance: Double = 1e-12, angle: Angle = Angle.DEG) {
+        val r = CalculatorEngine.evaluate(input, angle)
+        assertTrue(r is EvalResult.Ok, "期望 $input 成功，实际 $r")
+        val v = r.value
+        assertTrue(kotlin.math.abs(v - expected) <= tolerance, "输入 $input 期望 ≈$expected，实际 $v")
     }
 
     @Test
@@ -45,6 +52,41 @@ class ScientificExtraTest {
         assertError("2.5!", ErrorCode.DOMAIN)
         assertError("171!", ErrorCode.DOMAIN)
         assertError("!", ErrorCode.SYNTAX)
+    }
+
+    @Test
+    fun factorialUpperBoundaryAndOverflow() {
+        val r = CalculatorEngine.evaluate("170!")
+        assertTrue(r is EvalResult.Ok, "170! 应可求值，实际 $r")
+        val expected = 7.257415615307999e306
+        val rel = kotlin.math.abs(r.value - expected) / expected
+        assertTrue(rel < 1e-12, "170! 期望 ≈$expected，实际 ${r.value}")
+        assertError("1e308+1e308", ErrorCode.DOMAIN)
+        assertError("1e308×10", ErrorCode.DOMAIN)
+        assertError("(-1)^0.5", ErrorCode.DOMAIN)
+        assertError("pow10(400)", ErrorCode.DOMAIN)
+    }
+
+    @Test
+    fun trigonometryGradAndInverseDomainEdges() {
+        assertApprox("cos(90)", 0.0, 1e-12, Angle.DEG)
+        assertApprox("tan(50)", 1.0, 1e-12, Angle.GRAD)
+        assertError("tan(100)", ErrorCode.DOMAIN, Angle.GRAD)
+        assertError("asin(1.5)", ErrorCode.DOMAIN)
+        assertError("acos(-2)", ErrorCode.DOMAIN)
+        assertError("ln(0)", ErrorCode.DOMAIN)
+    }
+
+    @Test
+    fun unaryAndPostfixPrecedenceEdges() {
+        assertValue("--2", "2")
+        assertValue("-+2", "-2")
+        assertValue("2×-3", "-6")
+        assertValue("2^-3^2", "0.001953125")
+        assertValue("0^0", "1")
+        assertValue("50%^2", "0.25")
+        assertValue("3!!", "720")
+        assertValue("mod(5,-3)", "2")
     }
 
     @Test
