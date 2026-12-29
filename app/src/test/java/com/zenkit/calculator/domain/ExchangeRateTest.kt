@@ -108,4 +108,48 @@ class ExchangeRateTest {
         assertTrue(outcome is RefreshOutcome.Failure)
         assertEquals(initial, repo.current)
     }
+
+    @Test
+    fun networkErrorsAreDescribedByType() {
+        val initial = ExchangeRateTable.defaults(updatedAt = 10L).withRate("USD", 7.2)
+        val cases: List<Pair<Exception, String>> = listOf(
+            java.net.SocketTimeoutException("timeout") to "连接超时，请检查网络后重试",
+            java.net.UnknownHostException("open.er-api.com") to "无法解析服务器地址，请检查网络",
+            java.net.ConnectException("refused") to "无法连接服务器，请检查网络",
+            java.net.NoRouteToHostException("no route") to "网络不可用，请检查网络连接",
+            javax.net.ssl.SSLException("handshake") to "安全连接失败，请稍后重试",
+            RuntimeException("") to "网络异常",
+        )
+        for ((error, expected) in cases) {
+            val repo = ExchangeRateRepository(fetcher = { throw error }, initial = initial)
+            val outcome = repo.refresh(now = 999L)
+            assertTrue(outcome is RefreshOutcome.Failure)
+            assertEquals(expected, outcome.message, "异常 " + error.javaClass.simpleName)
+            assertEquals(initial, repo.current)
+        }
+    }
+
+    @Test
+    fun httpStatusAndApiErrorTypeAreDescribed() {
+        assertEquals("请求过于频繁（HTTP 429），请稍后再试", ExchangeRateErrors.describeHttp(429))
+        assertEquals("服务器暂时不可用（HTTP 503），请稍后再试", ExchangeRateErrors.describeHttp(503))
+        assertEquals("请求被服务器拒绝（HTTP 404）", ExchangeRateErrors.describeHttp(404))
+        assertEquals("服务器返回异常状态（HTTP 302）", ExchangeRateErrors.describeHttp(302))
+
+        assertEquals("今日刷新次数已达上限，请明天再试", ExchangeRateErrors.describeApiError("quota-reached"))
+        assertEquals("接口不支持该币种", ExchangeRateErrors.describeApiError("unsupported-code"))
+        assertEquals("接口凭据无效", ExchangeRateErrors.describeApiError("invalid-key"))
+        assertEquals("请求格式有误", ExchangeRateErrors.describeApiError("malformed-request"))
+        assertEquals("接口返回错误", ExchangeRateErrors.describeApiError(""))
+        assertEquals("接口返回错误（unknown-type）", ExchangeRateErrors.describeApiError("Unknown-Type"))
+
+        // 接口层抛出的 IOException 携带已翻译的文案，仓库层原样透出
+        val repo = ExchangeRateRepository(
+            fetcher = { throw java.io.IOException(ExchangeRateErrors.describeHttp(503)) },
+            initial = ExchangeRateTable.defaults(),
+        )
+        val outcome = repo.refresh(now = 5L)
+        assertTrue(outcome is RefreshOutcome.Failure)
+        assertEquals("服务器暂时不可用（HTTP 503），请稍后再试", outcome.message)
+    }
 }

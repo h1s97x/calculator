@@ -409,7 +409,7 @@ class CalculatorViewModelTest {
         val vm = createVm(settings = settings)
         vm.openConverterPage(ConverterPage.EXCHANGE)
         vm.refreshExchangeRates()
-        assertEquals("刷新失败：未配置汇率接口，已使用本地缓存", vm.state.value.fxMessage)
+        assertEquals("刷新失败：未配置汇率接口（已使用本地缓存）", vm.state.value.fxMessage)
 
         for (bad in listOf("", "0", "-1", "abc", "NaN")) {
             vm.onFxRateDraftChange("EUR", bad)
@@ -523,8 +523,22 @@ class CalculatorViewModelTest {
 
         val st = vm.state.value
         assertFalse(st.fxRefreshing)
-        assertEquals("刷新失败：boom，已使用本地缓存", st.fxMessage)
+        assertEquals("刷新失败：boom（已使用本地缓存）", st.fxMessage)
         assertEquals(7.15, st.fxTable.rate("USD"))
         assertEquals("13.986", st.fxToText)
+    }
+
+    @Test
+    fun `refresh timeout reports friendly reason and keeps cache`() {
+        val vm = createVm(
+            fetcher = ExchangeRateFetcher { throw java.net.SocketTimeoutException("timeout") },
+        )
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.refreshExchangeRates()
+
+        val st = vm.state.value
+        assertFalse(st.fxRefreshing)
+        assertEquals("刷新失败：连接超时，请检查网络后重试（已使用本地缓存）", st.fxMessage)
+        assertEquals(7.15, st.fxTable.rate("USD"))
     }
 }

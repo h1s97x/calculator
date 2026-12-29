@@ -1,7 +1,9 @@
 package com.zenkit.calculator.data
 
+import com.zenkit.calculator.domain.ExchangeRateErrors
 import com.zenkit.calculator.domain.ExchangeRateFetcher
 import com.zenkit.calculator.domain.ExchangeRateTable
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -26,7 +28,7 @@ class OpenErApiExchangeRateFetcher(
         }
         try {
             val code = conn.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
+            if (code !in 200..299) throw IOException(ExchangeRateErrors.describeHttp(code))
             val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
             return parseRates(body)
         } finally {
@@ -44,11 +46,15 @@ class OpenErApiExchangeRateFetcher(
          * 并换算为 `1 单位外币 = X 人民币`（cnyPerUnit）。
          */
         fun parseRates(body: String): Map<String, Double> {
-            val json = JSONObject(body)
-            if (json.optString("result") == "error") {
-                throw IOException(json.optString("error-type", "接口返回错误"))
+            val json = try {
+                JSONObject(body)
+            } catch (e: JSONException) {
+                throw IOException("返回数据解析失败", e)
             }
-            val rates = json.optJSONObject("rates") ?: throw IOException("响应缺少 rates 字段")
+            if (json.optString("result") == "error") {
+                throw IOException(ExchangeRateErrors.describeApiError(json.optString("error-type", "")))
+            }
+            val rates = json.optJSONObject("rates") ?: throw IOException("返回数据缺少 rates 字段")
             val out = LinkedHashMap<String, Double>()
             out[ExchangeRateTable.BASE_CODE] = 1.0
             for (c in ExchangeRateTable.DEFAULT_CURRENCIES) {

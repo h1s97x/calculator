@@ -1,6 +1,11 @@
 package com.zenkit.calculator.domain
 
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.Locale
+import javax.net.ssl.SSLException
 
 data class CurrencyInfo(
     val code: String,
@@ -125,6 +130,38 @@ fun interface ExchangeRateFetcher {
     fun fetch(): Map<String, Double>
 }
 
+/**
+ * 汇率刷新失败原因翻译：把网络异常、HTTP 状态码与接口 error-type 转为面向用户的中文提示。
+ * 纯 Kotlin，便于在 JVM 单测中直接覆盖。
+ */
+object ExchangeRateErrors {
+
+    fun describe(error: Throwable): String = when (error) {
+        is SocketTimeoutException -> "连接超时，请检查网络后重试"
+        is UnknownHostException -> "无法解析服务器地址，请检查网络"
+        is NoRouteToHostException -> "网络不可用，请检查网络连接"
+        is ConnectException -> "无法连接服务器，请检查网络"
+        is SSLException -> "安全连接失败，请稍后重试"
+        else -> error.message?.takeIf { it.isNotBlank() } ?: "网络异常"
+    }
+
+    fun describeHttp(code: Int): String = when {
+        code == 429 -> "请求过于频繁（HTTP 429），请稍后再试"
+        code in 500..599 -> "服务器暂时不可用（HTTP $code），请稍后再试"
+        code in 400..499 -> "请求被服务器拒绝（HTTP $code）"
+        else -> "服务器返回异常状态（HTTP $code）"
+    }
+
+    fun describeApiError(type: String): String = when (val key = type.trim().lowercase()) {
+        "quota-reached" -> "今日刷新次数已达上限，请明天再试"
+        "unsupported-code" -> "接口不支持该币种"
+        "invalid-key", "inactive-account" -> "接口凭据无效"
+        "malformed-request" -> "请求格式有误"
+        "" -> "接口返回错误"
+        else -> "接口返回错误（$key）"
+    }
+}
+
 sealed interface RefreshOutcome {
     data class Success(val table: ExchangeRateTable) : RefreshOutcome
     data class Failure(val message: String, val cachedTable: ExchangeRateTable) : RefreshOutcome
@@ -172,7 +209,7 @@ class ExchangeRateRepository(
                 RefreshOutcome.Success(next)
             }
         } catch (e: Exception) {
-            RefreshOutcome.Failure(e.message?.takeIf { it.isNotBlank() } ?: "网络异常", current)
+            RefreshOutcome.Failure(ExchangeRateErrors.describe(e), current)
         }
     }
 }

@@ -614,7 +614,7 @@ class CalculatorViewModel(
                     st.copy(
                         fxTable = outcome.cachedTable,
                         fxRefreshing = false,
-                        fxMessage = "刷新失败：${outcome.message}，已使用本地缓存",
+                        fxMessage = "刷新失败：${outcome.message}（已使用本地缓存）",
                     )
                 }
             }
