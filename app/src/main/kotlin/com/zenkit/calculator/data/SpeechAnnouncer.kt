@@ -137,6 +137,8 @@ class AndroidSpeechAnnouncer(context: Context) : SpeechAnnouncer, TextToSpeech.O
     }
 
     override fun stop() {
+        // 取消初始化期间排队等待补播的文本，避免关闭语音后仍补播。
+        pendingText = null
         if (ready) tts?.stop()
     }
 
