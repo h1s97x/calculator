@@ -34,12 +34,17 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -625,104 +630,151 @@ private fun HistoryPanel(
 ) {
     val c = LocalCalcColors.current
     val haptics = rememberHaptics()
-    CalcCard(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
-        contentPadding = PaddingValues(0.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    var confirmClear by remember { mutableStateOf(false) }
+    Box(modifier = modifier) {
+        CalcCard(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(26.dp),
+            contentPadding = PaddingValues(0.dp),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "历史记录",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = c.digitContent,
-                )
-                Text(
-                    text = if (history.isEmpty()) "算完后会自动保存在这里" else "点按任意一条可回填继续计算",
-                    fontSize = 12.sp,
-                    color = c.mutedText,
-                    modifier = Modifier.padding(top = 2.dp),
-                )
-            }
-            if (history.isNotEmpty()) {
-                PressableSurface(
-                    onClick = {
-                        haptics.select()
-                        onClear()
-                    },
-                    shape = RoundedCornerShape(999.dp),
-                    color = c.cardAlt,
-                    pressedColor = c.divider,
-                    pressedScale = 0.94f,
-                ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 14.dp, top = 14.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "清空",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
+                        text = "历史记录",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = c.digitContent,
+                    )
+                    Text(
+                        text = if (history.isEmpty()) "算完后会自动保存在这里" else "点按任意一条可回填继续计算",
+                        fontSize = 12.sp,
                         color = c.mutedText,
+                        modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-            }
-        }
-        if (history.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier
-                            .size(68.dp)
-                            .background(c.cardAlt, CircleShape),
-                        contentAlignment = Alignment.Center,
+                if (history.isNotEmpty()) {
+                    PressableSurface(
+                        onClick = {
+                            haptics.select()
+                            confirmClear = true
+                        },
+                        shape = RoundedCornerShape(999.dp),
+                        color = c.cardAlt,
+                        pressedColor = c.divider,
+                        pressedScale = 0.94f,
+                        onClickLabel = "清空历史记录",
                     ) {
                         Text(
-                            text = "历史",
-                            color = c.faintText,
-                            fontSize = 15.sp,
+                            text = "清空",
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
+                            color = c.mutedText,
                         )
                     }
-                    Text(
-                        text = "暂无历史记录",
-                        modifier = Modifier.padding(top = 14.dp),
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.mutedText,
-                    )
-                    Text(
-                        text = "完成一次计算后会自动保存在这里",
-                        modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
-                        fontSize = 12.sp,
-                        color = c.faintText,
-                    )
                 }
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                itemsIndexed(
-                    items = history,
-                    key = { index, record -> "${record.timestamp}-${record.expression}-$index" },
-                ) { _, record ->
-                    HistoryRow(
-                        record = record,
-                        onClick = { onReplay(record) },
-                        modifier = Modifier.animateItem(),
-                    )
+            if (history.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .background(c.cardAlt, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "历史",
+                                color = c.faintText,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        Text(
+                            text = "暂无历史记录",
+                            modifier = Modifier.padding(top = 14.dp),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.mutedText,
+                        )
+                        Text(
+                            text = "完成一次计算后会自动保存在这里",
+                            modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
+                            fontSize = 12.sp,
+                            color = c.faintText,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    itemsIndexed(
+                        items = history,
+                        key = { index, record -> "${record.timestamp}-${record.expression}-$index" },
+                    ) { _, record ->
+                        HistoryRow(
+                            record = record,
+                            onClick = { onReplay(record) },
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
                 }
             }
         }
+    }
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            containerColor = c.card,
+            titleContentColor = c.digitContent,
+            textContentColor = c.mutedText,
+            shape = RoundedCornerShape(28.dp),
+            title = {
+                Text(
+                    text = "清空历史记录？",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = "将删除全部已保存的计算记录，此操作无法撤销。",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        haptics.select()
+                        confirmClear = false
+                        onClear()
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = c.error),
+                ) {
+                    Text("清空", fontWeight = FontWeight.SemiBold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { confirmClear = false },
+                    colors = ButtonDefaults.textButtonColors(contentColor = c.mutedText),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
     }
 }
 
