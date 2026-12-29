@@ -25,6 +25,8 @@ import com.zenkit.calculator.domain.MortgageCalculator
 import com.zenkit.calculator.domain.RefreshOutcome
 import com.zenkit.calculator.domain.RmbAmountFormatter
 import com.zenkit.calculator.domain.VoiceText
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -117,7 +119,12 @@ class CalculatorViewModel(
     rateFetcher: ExchangeRateFetcher? = null,
     private val speech: SpeechAnnouncer = NoopSpeechAnnouncer,
     private val clock: () -> Long = { System.currentTimeMillis() },
+    /** 测试可注入的协程作用域与 IO 调度器；不传时使用 viewModelScope 与 Dispatchers.IO。 */
+    private val coroutineScope: CoroutineScope? = null,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
+
+    private val scope: CoroutineScope get() = coroutineScope ?: viewModelScope
 
     private val session = CalculatorSession(clock = clock)
     private val exchangeRepository: ExchangeRateRepository
@@ -150,7 +157,7 @@ class CalculatorViewModel(
             mortgageResult = mortgage.first,
             mortgageError = mortgage.second,
         )
-        viewModelScope.launch {
+        scope.launch {
             store.history.collect { records ->
                 _state.update { it.copy(history = records) }
             }
@@ -182,7 +189,7 @@ class CalculatorViewModel(
         if (!wrapsResult && key == "=" && session.error == null && session.evaluated) {
             val record = session.history.firstOrNull()
             if (record != null) {
-                viewModelScope.launch { store.add(record) }
+                scope.launch { store.add(record) }
             }
         }
         // 只有真正发起求值（按 =）才触发错误摇晃，切换角度 / 大写等不应重复震动。
@@ -258,7 +265,7 @@ class CalculatorViewModel(
     }
 
     fun clearHistory() {
-        viewModelScope.launch { store.clear() }
+        scope.launch { store.clear() }
     }
 
     fun replay(record: HistoryRecord) {
@@ -586,8 +593,8 @@ class CalculatorViewModel(
     fun refreshExchangeRates() {
         if (_state.value.fxRefreshing) return
         _state.update { it.copy(fxRefreshing = true, fxMessage = null) }
-        viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { exchangeRepository.refresh(clock()) }
+        scope.launch {
+            val outcome = withContext(ioDispatcher) { exchangeRepository.refresh(clock()) }
             when (outcome) {
                 is RefreshOutcome.Success -> {
                     val table = outcome.table

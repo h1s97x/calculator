@@ -1,0 +1,530 @@
+package com.zenkit.calculator.ui
+
+import com.zenkit.calculator.data.InMemoryHistoryStore
+import com.zenkit.calculator.data.InMemorySettingsStore
+import com.zenkit.calculator.data.SpeechAnnouncer
+import com.zenkit.calculator.domain.Angle
+import com.zenkit.calculator.domain.ErrorCode
+import com.zenkit.calculator.domain.ExchangeRateFetcher
+import com.zenkit.calculator.domain.HistoryRecord
+import com.zenkit.calculator.domain.Mode
+import com.zenkit.calculator.domain.VoiceText
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** ViewModel 状态流转、持久化与语音播报用例（注入单线程作用域，全部同步执行）。 */
+class CalculatorViewModelTest {
+
+    private class RecordingSpeech : SpeechAnnouncer {
+        val spoken = mutableListOf<String>()
+        var stopCount = 0
+
+        override fun speak(text: String) {
+            spoken += text
+        }
+
+        override fun stop() {
+            stopCount += 1
+        }
+
+        override fun shutdown() = Unit
+    }
+
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @AfterTest
+    fun tearDown() {
+        scopes.forEach { it.cancel() }
+        scopes.clear()
+    }
+
+    private fun createVm(
+        store: InMemoryHistoryStore = InMemoryHistoryStore(),
+        settings: InMemorySettingsStore = InMemorySettingsStore(),
+        fetcher: ExchangeRateFetcher? = null,
+        speech: SpeechAnnouncer = RecordingSpeech(),
+        clock: () -> Long = { 1_000L },
+    ): CalculatorViewModel {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        scopes += scope
+        return CalculatorViewModel(
+            store = store,
+            settingsStore = settings,
+            rateFetcher = fetcher,
+            speech = speech,
+            clock = clock,
+            coroutineScope = scope,
+            ioDispatcher = Dispatchers.Unconfined,
+        )
+    }
+
+    // ---- 计算器与状态 ----
+
+    @Test
+    fun `equals evaluates saves history and clear removes it`() {
+        val store = InMemoryHistoryStore()
+        val vm = createVm(store = store)
+        vm.press("2")
+        vm.press("+")
+        vm.press("3")
+        vm.press("=")
+
+        val st = vm.state.value
+        assertEquals("5", st.display)
+        assertEquals("2+3 =", st.expressionLine)
+        assertEquals(1, st.history.size)
+        assertEquals(1, store.snapshot.size)
+        assertEquals("2+3", store.snapshot.first().expression)
+
+        vm.clearHistory()
+        assertTrue(vm.state.value.history.isEmpty())
+        assertTrue(store.snapshot.isEmpty())
+    }
+
+    @Test
+    fun `error tick only advances on equals and backspace clears error`() {
+        val vm = createVm()
+        vm.press("5")
+        vm.press("÷")
+        vm.press("0")
+        vm.press("=")
+        assertEquals(ErrorCode.DIV_ZERO, vm.state.value.error)
+        assertEquals(1, vm.state.value.errorTick)
+
+        // 切换角度、开关大写金额都不应再次触发错误震动。
+        vm.press("ANGLE")
+        assertEquals(Angle.RAD, vm.state.value.angle)
+        assertEquals(1, vm.state.value.errorTick)
+        assertEquals(ErrorCode.DIV_ZERO, vm.state.value.error)
+        vm.toggleRmb()
+        assertEquals(1, vm.state.value.errorTick)
+
+        // 退格清除错误并删除一个字符。
+        vm.press("⌫")
+        assertNull(vm.state.value.error)
+        assertEquals("5÷", vm.state.value.expression)
+        assertEquals(1, vm.state.value.errorTick)
+
+        // 再次按等号报错时 tick 继续递增。
+        vm.press("0")
+        vm.press("=")
+        assertEquals(ErrorCode.DIV_ZERO, vm.state.value.error)
+        assertEquals(2, vm.state.value.errorTick)
+    }
+
+    @Test
+    fun `angle toggles between degree and radian`() {
+        val vm = createVm()
+        assertEquals(Angle.DEG, vm.state.value.angle)
+        vm.press("ANGLE")
+        assertEquals(Angle.RAD, vm.state.value.angle)
+        vm.press("ANGLE")
+        assertEquals(Angle.DEG, vm.state.value.angle)
+    }
+
+    @Test
+    fun `rmb uppercase text follows current preview`() {
+        val vm = createVm()
+        vm.press("1")
+        vm.press("0")
+        vm.press("0")
+        vm.toggleRmb()
+        assertEquals("壹佰元整", vm.state.value.rmbText)
+        vm.toggleRmb()
+        assertNull(vm.state.value.rmbText)
+    }
+
+    @Test
+    fun `replay restores mode angle page and closes history`() {
+        val vm = createVm()
+        vm.toggleHistory()
+        assertTrue(vm.state.value.showHistory)
+
+        vm.replay(HistoryRecord("sin(30)", "0.5", Mode.SCIENTIFIC, Angle.DEG, 1L))
+        val st = vm.state.value
+        assertFalse(st.showHistory)
+        assertEquals(AppPage.SCIENTIFIC, st.page)
+        assertEquals(Mode.SCIENTIFIC, st.mode)
+        assertEquals("0.5", st.display)
+        assertEquals("sin(30) =", st.expressionLine)
+    }
+
+    @Test
+    fun `replay of invalid record reports error and bumps tick`() {
+        val vm = createVm()
+        vm.replay(HistoryRecord("5÷0", "0", Mode.STANDARD, Angle.DEG, 1L))
+        assertEquals(ErrorCode.DIV_ZERO, vm.state.value.error)
+        assertEquals(1, vm.state.value.errorTick)
+        assertEquals(AppPage.BASIC, vm.state.value.page)
+    }
+
+    // ---- 页面导航与返回 ----
+
+    @Test
+    fun `selecting converter resets open detail and back action matches state`() {
+        val vm = createVm()
+        vm.selectPage(AppPage.CONVERTER)
+        vm.openConverterPage(ConverterPage.RADIX)
+        assertEquals(ConverterPage.RADIX, vm.state.value.converterPage)
+        assertEquals(
+            BackAction.CLOSE_CONVERTER_DETAIL,
+            backActionFor(vm.state.value.page, vm.state.value.converterPage, vm.state.value.showHistory),
+        )
+
+        vm.selectPage(AppPage.CONVERTER)
+        assertNull(vm.state.value.converterPage)
+        assertNull(backActionFor(vm.state.value.page, vm.state.value.converterPage, vm.state.value.showHistory))
+    }
+
+    @Test
+    fun `settings returns to converter detail without losing it`() {
+        val vm = createVm()
+        vm.selectPage(AppPage.CONVERTER)
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.openSettings()
+        assertEquals(AppPage.SETTINGS, vm.state.value.page)
+        assertEquals(ConverterPage.EXCHANGE, vm.state.value.converterPage)
+        assertEquals(
+            BackAction.CLOSE_SETTINGS,
+            backActionFor(vm.state.value.page, vm.state.value.converterPage, vm.state.value.showHistory),
+        )
+
+        vm.closeSettings()
+        assertEquals(AppPage.CONVERTER, vm.state.value.page)
+        assertEquals(ConverterPage.EXCHANGE, vm.state.value.converterPage)
+    }
+
+    @Test
+    fun `settings remembers scientific origin and repeated open keeps it`() {
+        val vm = createVm()
+        vm.selectPage(AppPage.SCIENTIFIC)
+        vm.openSettings()
+        vm.openSettings()
+        vm.closeSettings()
+        assertEquals(AppPage.SCIENTIFIC, vm.state.value.page)
+        assertEquals(Mode.SCIENTIFIC, vm.state.value.mode)
+    }
+
+    // ---- 语音播报 ----
+
+    @Test
+    fun `voice toggle persists speaks confirmation and stops on disable`() {
+        val speech = RecordingSpeech()
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings, speech = speech)
+
+        vm.setVoiceEnabled(true)
+        assertTrue(vm.state.value.voiceEnabled)
+        assertTrue(settings.isVoiceEnabled())
+        assertEquals(listOf(VoiceText.voiceEnabledSpeech()), speech.spoken)
+
+        vm.press("1")
+        vm.press("+")
+        vm.press("2")
+        vm.press("=")
+        assertEquals("等于 3", speech.spoken.last())
+        assertEquals("加", speech.spoken[2])
+
+        vm.press("5")
+        vm.press("÷")
+        vm.press("0")
+        vm.press("=")
+        assertEquals(VoiceText.errorSpeech(), speech.spoken.last())
+
+        vm.setVoiceEnabled(false)
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertEquals(1, speech.stopCount)
+        val spokenBefore = speech.spoken.size
+        vm.press("7")
+        assertEquals(spokenBefore, speech.spoken.size)
+    }
+
+    @Test
+    fun `backspace speech is throttled while held`() {
+        var now = 10_000L
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech, clock = { now })
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+
+        vm.press("⌫")
+        assertEquals(listOf("退格"), speech.spoken)
+
+        now += 500
+        vm.press("⌫")
+        assertEquals(1, speech.spoken.size)
+
+        now += 400
+        vm.press("⌫")
+        assertEquals(listOf("退格", "退格"), speech.spoken)
+    }
+
+    // ---- 单位换算 ----
+
+    @Test
+    fun `incomplete unit input waits silently and invalid text reports error`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.LENGTH)
+        assertEquals("100", vm.state.value.unitToText)
+
+        vm.onUnitFromTextChange("-")
+        assertNull(vm.state.value.unitError)
+        assertEquals("", vm.state.value.unitToText)
+
+        vm.onUnitFromTextChange("-5")
+        assertNull(vm.state.value.unitError)
+        assertEquals("-500", vm.state.value.unitToText)
+
+        vm.onUnitFromTextChange("abc")
+        assertEquals("请输入有效数字", vm.state.value.unitError)
+        assertEquals("", vm.state.value.unitToText)
+
+        vm.onUnitFromTextChange("")
+        assertNull(vm.state.value.unitError)
+
+        vm.onUnitToTextChange(".")
+        assertNull(vm.state.value.unitError)
+        assertEquals("", vm.state.value.unitFromText)
+    }
+
+    @Test
+    fun `unit selection and swap persist and restore`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings)
+        vm.openConverterPage(ConverterPage.LENGTH)
+        assertEquals("m", vm.state.value.unitFromId)
+        assertEquals("cm", vm.state.value.unitToId)
+
+        vm.selectUnitTo("km")
+        assertEquals("0.001", vm.state.value.unitToText)
+        assertEquals("m" to "km", settings.loadUnitSelection("length"))
+
+        vm.swapUnits()
+        assertEquals("km", vm.state.value.unitFromId)
+        assertEquals("m", vm.state.value.unitToId)
+        assertEquals("1", vm.state.value.unitToText)
+        assertEquals("km" to "m", settings.loadUnitSelection("length"))
+
+        val restored = createVm(settings = settings)
+        restored.openConverterPage(ConverterPage.LENGTH)
+        assertEquals("km", restored.state.value.unitFromId)
+        assertEquals("m", restored.state.value.unitToId)
+    }
+
+    // ---- 进制换算 ----
+
+    @Test
+    fun `radix conversion handles valid and invalid drafts`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.RADIX)
+
+        vm.onRadixInputChange(10, "255")
+        assertEquals("11111111", vm.state.value.radixValues[2])
+        assertEquals("377", vm.state.value.radixValues[8])
+        assertEquals("FF", vm.state.value.radixValues[16])
+        assertNull(vm.state.value.radixError)
+
+        vm.onRadixInputChange(2, "102")
+        assertEquals("102", vm.state.value.radixValues[2])
+        assertEquals("输入不合法：二进制只能输入 0 和 1", vm.state.value.radixError)
+
+        vm.onRadixInputChange(16, "G")
+        assertEquals("输入不合法：十六进制只能输入 0-9 与 A-F", vm.state.value.radixError)
+
+        vm.onRadixInputChange(10, "")
+        assertEquals("", vm.state.value.radixValues[10])
+        assertEquals("", vm.state.value.radixValues[16])
+        assertNull(vm.state.value.radixError)
+    }
+
+    // ---- 房贷 ----
+
+    @Test
+    fun `mortgage validates inputs persists only valid values and restores`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings)
+        vm.openConverterPage(ConverterPage.MORTGAGE)
+        assertNotNull(vm.state.value.mortgageResult)
+        assertNull(vm.state.value.mortgageError)
+
+        vm.onMortgageAmountChange("120")
+        vm.onMortgageRateChange("3.5")
+        vm.onMortgageYearsChange("20")
+        assertNull(vm.state.value.mortgageError)
+        assertNotNull(vm.state.value.mortgageResult)
+        assertEquals(Triple("120", "3.5", "20"), settings.loadMortgageInputs())
+
+        vm.onMortgageYearsChange("0")
+        assertEquals("请输入有效数值（年限为 1-100 的整数）", vm.state.value.mortgageError)
+        assertNull(vm.state.value.mortgageResult)
+        assertEquals(Triple("120", "3.5", "20"), settings.loadMortgageInputs())
+
+        vm.onMortgageYearsChange("20")
+        vm.onMortgageAmountChange("abc")
+        assertEquals("请输入有效的贷款金额、年利率和年限", vm.state.value.mortgageError)
+        assertEquals(Triple("120", "3.5", "20"), settings.loadMortgageInputs())
+
+        val restored = createVm(settings = settings)
+        assertEquals("120", restored.state.value.mortgageAmountText)
+        assertEquals("3.5", restored.state.value.mortgageRateText)
+        assertEquals("20", restored.state.value.mortgageYearsText)
+        assertNotNull(restored.state.value.mortgageResult)
+    }
+
+    // ---- 汇率 ----
+
+    @Test
+    fun `exchange page computes cross rate and resets drafts on reopen`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        val opened = vm.state.value
+        assertEquals("13.986", opened.fxToText)
+        assertEquals("7.15", opened.fxRateDrafts["USD"])
+        assertEquals("1", opened.fxRateDrafts["CNY"])
+
+        vm.onFxRateDraftChange("USD", "abc")
+        assertEquals("abc", vm.state.value.fxRateDrafts["USD"])
+        assertEquals(7.15, vm.state.value.fxTable.rate("USD"))
+        assertNull(vm.state.value.fxMessage)
+        assertEquals("13.986", vm.state.value.fxToText)
+
+        vm.closeConverterPage()
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        assertEquals("7.15", vm.state.value.fxRateDrafts["USD"])
+    }
+
+    @Test
+    fun `invalid rate draft keeps table unchanged and clears previous message`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings)
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.refreshExchangeRates()
+        assertEquals("刷新失败：未配置汇率接口，已使用本地缓存", vm.state.value.fxMessage)
+
+        for (bad in listOf("", "0", "-1", "abc", "NaN")) {
+            vm.onFxRateDraftChange("EUR", bad)
+            val st = vm.state.value
+            assertEquals(bad, st.fxRateDrafts["EUR"])
+            assertNull(st.fxMessage)
+            assertEquals(7.8, st.fxTable.rate("EUR"))
+            assertNull(settings.loadExchangeTable())
+        }
+    }
+
+    @Test
+    fun `valid rate draft updates table recomputes and persists`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings, clock = { 9_000L })
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+
+        vm.onFxRateDraftChange("USD", "7.0")
+        val st = vm.state.value
+        assertEquals(7.0, st.fxTable.rate("USD"))
+        assertEquals(9_000L, st.fxTable.updatedAt)
+        assertEquals("14.2857", st.fxToText)
+        assertNull(st.fxMessage)
+        assertEquals(7.0, settings.loadExchangeTable()?.rate("USD"))
+    }
+
+    @Test
+    fun `editing either amount converts both directions`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.onFxFromTextChange("200")
+        assertEquals("27.972", vm.state.value.fxToText)
+        vm.onFxToTextChange("100")
+        assertEquals("715", vm.state.value.fxFromText)
+    }
+
+    @Test
+    fun `currency selection swap and restore persist the pair`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings)
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+
+        vm.selectFxTo("EUR")
+        assertEquals("EUR", vm.state.value.fxToCode)
+        assertEquals("12.8205", vm.state.value.fxToText)
+        assertEquals("CNY" to "EUR", settings.loadFxPair())
+
+        vm.selectFxFrom("EUR")
+        assertEquals("EUR", vm.state.value.fxFromCode)
+        assertEquals("CNY", vm.state.value.fxToCode)
+        assertEquals("780", vm.state.value.fxToText)
+        assertEquals("EUR" to "CNY", settings.loadFxPair())
+
+        vm.swapFxCurrencies()
+        assertEquals("CNY", vm.state.value.fxFromCode)
+        assertEquals("EUR", vm.state.value.fxToCode)
+        assertEquals("100", vm.state.value.fxToText)
+        assertEquals("CNY" to "EUR", settings.loadFxPair())
+
+        val restored = createVm(settings = settings)
+        assertEquals("CNY", restored.state.value.fxFromCode)
+        assertEquals("EUR", restored.state.value.fxToCode)
+    }
+
+    @Test
+    fun `restored currency pair ignores unsupported or duplicate codes`() {
+        val settings = InMemorySettingsStore()
+        settings.saveFxPair("CNY", "CNY")
+        val duplicate = createVm(settings = settings)
+        assertEquals("CNY", duplicate.state.value.fxFromCode)
+        assertEquals("USD", duplicate.state.value.fxToCode)
+
+        settings.saveFxPair("XXX", "EUR")
+        val unsupported = createVm(settings = settings)
+        assertEquals("CNY", unsupported.state.value.fxFromCode)
+        assertEquals("EUR", unsupported.state.value.fxToCode)
+
+        settings.saveFxPair("USD", "USD")
+        val sameUsd = createVm(settings = settings)
+        assertEquals("USD", sameUsd.state.value.fxFromCode)
+        assertEquals("EUR", sameUsd.state.value.fxToCode)
+    }
+
+    @Test
+    fun `refresh success updates table drafts and message`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(
+            settings = settings,
+            fetcher = ExchangeRateFetcher { mapOf("USD" to 7.0, "EUR" to 8.0) },
+            clock = { 5_000L },
+        )
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.refreshExchangeRates()
+
+        val st = vm.state.value
+        assertEquals("汇率已更新", st.fxMessage)
+        assertFalse(st.fxRefreshing)
+        assertEquals(7.0, st.fxTable.rate("USD"))
+        assertEquals(8.0, st.fxTable.rate("EUR"))
+        assertEquals(5_000L, st.fxTable.updatedAt)
+        assertEquals("7", st.fxRateDrafts["USD"])
+        assertEquals("14.2857", st.fxToText)
+        assertEquals(7.0, settings.loadExchangeTable()?.rate("USD"))
+    }
+
+    @Test
+    fun `refresh failure keeps cached table and reports reason`() {
+        val vm = createVm(fetcher = ExchangeRateFetcher { throw IllegalStateException("boom") })
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.refreshExchangeRates()
+
+        val st = vm.state.value
+        assertFalse(st.fxRefreshing)
+        assertEquals("刷新失败：boom，已使用本地缓存", st.fxMessage)
+        assertEquals(7.15, st.fxTable.rate("USD"))
+        assertEquals("13.986", st.fxToText)
+    }
+}
