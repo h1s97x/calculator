@@ -172,7 +172,7 @@ private fun VoiceCard(
                     }
                 }
                 Text(
-                    text = "实时播报按键输入与计算结果，使用系统离线文字转语音引擎；开启时会立即朗读一句提示。",
+                    text = "实时播报计算器按键与结果，以及换算页的换算结果；使用系统离线文字转语音引擎，开启时会立即朗读一句提示。",
                     modifier = Modifier.padding(top = 6.dp),
                     color = c.mutedText,
                     fontSize = 12.sp,

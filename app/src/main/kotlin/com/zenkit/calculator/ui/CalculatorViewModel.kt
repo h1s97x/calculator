@@ -288,6 +288,12 @@ class CalculatorViewModel(
         }
     }
 
+    /** 换算页结果播报：语音关闭或没有有效结果时保持静默。 */
+    private fun speakConversion(text: String?) {
+        if (!_state.value.voiceEnabled || text.isNullOrBlank()) return
+        speech.speak(text)
+    }
+
     private fun pushState(errorAttempt: Boolean = false) {
         val exprLine = if (session.evaluated) {
             "${session.lastExpr ?: session.expression} ="
@@ -369,20 +375,24 @@ class CalculatorViewModel(
 
     fun onUnitFromTextChange(text: String) {
         _state.update { recomputeUnitFrom(it.copy(unitFromText = text)) }
+        speakUnitResult(resultSideTo = true)
     }
 
     fun onUnitToTextChange(text: String) {
         _state.update { recomputeUnitTo(it.copy(unitToText = text)) }
+        speakUnitResult(resultSideTo = false)
     }
 
     fun selectUnitFrom(unitId: String) {
         _state.update { recomputeUnitFrom(it.copy(unitFromId = unitId)) }
         persistUnitSelection()
+        speakUnitResult(resultSideTo = true)
     }
 
     fun selectUnitTo(unitId: String) {
         _state.update { recomputeUnitFrom(it.copy(unitToId = unitId)) }
         persistUnitSelection()
+        speakUnitResult(resultSideTo = true)
     }
 
     fun swapUnits() {
@@ -397,11 +407,23 @@ class CalculatorViewModel(
             recomputeUnitFrom(swapped)
         }
         persistUnitSelection()
+        speakUnitResult(resultSideTo = true)
     }
 
     private fun persistUnitSelection() {
         val st = _state.value
         settingsStore.saveUnitSelection(st.unitCategoryId, st.unitFromId, st.unitToId)
+    }
+
+    /** 语音播报单位换算结果：结果在哪一侧就朗读那一侧，例如「等于 200 厘米」。 */
+    private fun speakUnitResult(resultSideTo: Boolean) {
+        val st = _state.value
+        if (st.unitError != null) return
+        val category = ConversionTables.byId(st.unitCategoryId) ?: return
+        val result = if (resultSideTo) st.unitToText else st.unitFromText
+        if (result.isBlank()) return
+        val unitName = category.unit(if (resultSideTo) st.unitToId else st.unitFromId)?.name ?: return
+        speakConversion(VoiceText.resultSpeech(result, unitName))
     }
 
     private fun recomputeUnitFrom(st: CalculatorUiState): CalculatorUiState {
@@ -450,20 +472,32 @@ class CalculatorViewModel(
                 }
             }
         }
+        val st = _state.value
+        if (st.radixError == null) {
+            speakConversion(VoiceText.radixSpeech(base, st.radixValues))
+        }
     }
 
     // ---- 房贷 ----
 
     fun onMortgageAmountChange(text: String) {
         _state.update { updateMortgage(it.copy(mortgageAmountText = text)) }
+        speakMortgageResult()
     }
 
     fun onMortgageRateChange(text: String) {
         _state.update { updateMortgage(it.copy(mortgageRateText = text)) }
+        speakMortgageResult()
     }
 
     fun onMortgageYearsChange(text: String) {
         _state.update { updateMortgage(it.copy(mortgageYearsText = text)) }
+        speakMortgageResult()
+    }
+
+    private fun speakMortgageResult() {
+        val result = _state.value.mortgageResult ?: return
+        speakConversion(VoiceText.mortgageSpeech(result))
     }
 
     private fun updateMortgage(st: CalculatorUiState): CalculatorUiState {
@@ -501,6 +535,7 @@ class CalculatorViewModel(
                 fxToText = fxConverted(st.fxTable, text, st.fxFromCode, st.fxToCode),
             )
         }
+        speakFxResult(resultSideTo = true)
     }
 
     fun onFxToTextChange(text: String) {
@@ -510,6 +545,7 @@ class CalculatorViewModel(
                 fxFromText = fxConverted(st.fxTable, text, st.fxToCode, st.fxFromCode),
             )
         }
+        speakFxResult(resultSideTo = false)
     }
 
     fun selectFxFrom(code: String) {
@@ -528,6 +564,7 @@ class CalculatorViewModel(
             }
         }
         persistFxPair()
+        speakFxResult(resultSideTo = true)
     }
 
     fun selectFxTo(code: String) {
@@ -546,6 +583,7 @@ class CalculatorViewModel(
             }
         }
         persistFxPair()
+        speakFxResult(resultSideTo = true)
     }
 
     fun swapFxCurrencies() {
@@ -558,11 +596,22 @@ class CalculatorViewModel(
             )
         }
         persistFxPair()
+        speakFxResult(resultSideTo = true)
     }
 
     private fun persistFxPair() {
         val st = _state.value
         settingsStore.saveFxPair(st.fxFromCode, st.fxToCode)
+    }
+
+    /** 语音播报汇率换算结果；手动修改汇率表与联网刷新只更新表格 / 状态消息，不朗读。 */
+    private fun speakFxResult(resultSideTo: Boolean) {
+        val st = _state.value
+        val result = if (resultSideTo) st.fxToText else st.fxFromText
+        if (result.isBlank()) return
+        val code = if (resultSideTo) st.fxToCode else st.fxFromCode
+        val name = ExchangeRateTable.DEFAULT_CURRENCIES.firstOrNull { it.code == code }?.name ?: return
+        speakConversion(VoiceText.resultSpeech(result, name))
     }
 
     fun onFxRateDraftChange(code: String, text: String) {

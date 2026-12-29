@@ -1,5 +1,7 @@
 package com.zenkit.calculator.domain
 
+import java.util.Locale
+
 /**
  * 语音播报文案：把按键与计算结果翻译为中文口语文本。
  */
@@ -49,6 +51,25 @@ object VoiceText {
     }
 
     fun resultSpeech(result: String): String = "等于 $result"
+
+    /** 换算结果：例如「等于 200 厘米」「等于 13.986 美元」。 */
+    fun resultSpeech(result: String, unitName: String): String = "等于 $result $unitName"
+
+    /** 进制换算：朗读除输入进制外其余三种进制的对应值。 */
+    fun radixSpeech(inputBase: Int, values: Map<Int, String>): String? {
+        val parts = BaseConverter.BASES.filter { it != inputBase }.mapNotNull { base ->
+            val value = values[base]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            "${BaseConverter.baseName(base)}进制 $value"
+        }
+        return if (parts.isEmpty()) null else parts.joinToString("，")
+    }
+
+    /** 房贷结果：等额本息月供与等额本金首月月供。 */
+    fun mortgageSpeech(result: MortgageCalculator.Result): String {
+        val monthly = String.format(Locale.US, "%.2f", result.equalInstallment.monthlyPayment)
+        val firstMonth = String.format(Locale.US, "%.2f", result.equalPrincipal.firstMonthPayment)
+        return "等额本息每月 $monthly 元，等额本金首月 $firstMonth 元"
+    }
 
     fun errorSpeech(): String = "无法计算"
 

@@ -541,4 +541,120 @@ class CalculatorViewModelTest {
         assertEquals("刷新失败：连接超时，请检查网络后重试（已使用本地缓存）", st.fxMessage)
         assertEquals(7.15, st.fxTable.rate("USD"))
     }
+
+    // ---- 换算页语音播报 ----
+
+    @Test
+    fun `converter speech is silent while voice is disabled`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.openConverterPage(ConverterPage.LENGTH)
+        vm.onUnitFromTextChange("2")
+        vm.openConverterPage(ConverterPage.RADIX)
+        vm.onRadixInputChange(10, "255")
+        vm.openConverterPage(ConverterPage.MORTGAGE)
+        vm.onMortgageAmountChange("120")
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.onFxFromTextChange("200")
+        assertTrue(speech.spoken.isEmpty())
+    }
+
+    @Test
+    fun `voice announces unit conversion results`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.openConverterPage(ConverterPage.LENGTH)
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+
+        vm.onUnitFromTextChange("2")
+        assertEquals("等于 200 厘米", speech.spoken.last())
+
+        // 中间态与非法输入不播报
+        vm.onUnitFromTextChange("-")
+        vm.onUnitFromTextChange("abc")
+        assertEquals(1, speech.spoken.size)
+
+        vm.onUnitFromTextChange("0.5")
+        vm.onUnitToTextChange("50")
+        assertEquals("等于 0.5 米", speech.spoken.last())
+
+        vm.selectUnitTo("km")
+        assertEquals("等于 0.0005 千米", speech.spoken.last())
+
+        vm.swapUnits()
+        assertEquals("等于 0.5 米", speech.spoken.last())
+    }
+
+    @Test
+    fun `voice announces radix results excluding the edited base`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.openConverterPage(ConverterPage.RADIX)
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+
+        vm.onRadixInputChange(10, "255")
+        assertEquals("二进制 11111111，八进制 377，十六进制 FF", speech.spoken.last())
+
+        vm.onRadixInputChange(2, "102")
+        assertEquals(1, speech.spoken.size)
+
+        vm.onRadixInputChange(16, "FF")
+        assertEquals("十进制 255，二进制 11111111，八进制 377", speech.spoken.last())
+
+        vm.onRadixInputChange(10, "")
+        assertEquals(2, speech.spoken.size)
+    }
+
+    @Test
+    fun `voice announces mortgage results and stays silent on errors`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.openConverterPage(ConverterPage.MORTGAGE)
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+
+        vm.onMortgageAmountChange("120")
+        assertEquals("等额本息每月 5124.20 元，等额本金首月 6433.33 元", speech.spoken.last())
+
+        vm.onMortgageYearsChange("0")
+        assertEquals(1, speech.spoken.size)
+
+        vm.onMortgageYearsChange("20")
+        assertEquals(2, speech.spoken.size)
+
+        vm.onMortgageAmountChange("abc")
+        assertEquals(2, speech.spoken.size)
+    }
+
+    @Test
+    fun `voice announces exchange results on amount and currency changes`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+
+        vm.onFxFromTextChange("200")
+        assertEquals("等于 27.972 美元", speech.spoken.last())
+
+        vm.onFxToTextChange("100")
+        assertEquals("等于 715 人民币", speech.spoken.last())
+
+        vm.swapFxCurrencies()
+        assertEquals("等于 715 人民币", speech.spoken.last())
+
+        vm.selectFxFrom("EUR")
+        assertEquals("等于 780 人民币", speech.spoken.last())
+
+        vm.selectFxTo("USD")
+        assertEquals("等于 109.0909 美元", speech.spoken.last())
+
+        // 手动修改汇率表与无效输入不播报
+        val before = speech.spoken.size
+        vm.onFxRateDraftChange("USD", "7.0")
+        vm.onFxFromTextChange("abc")
+        assertEquals(before, speech.spoken.size)
+    }
 }
