@@ -436,6 +436,31 @@ class CalculatorViewModelTest {
         assertNull(vm.state.value.radixError)
     }
 
+    @Test
+    fun `radix lone minus sign waits silently and clears stale outputs`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.openConverterPage(ConverterPage.RADIX)
+        vm.setVoiceEnabled(true)
+        vm.onRadixInputChange(10, "255")
+        assertEquals("二进制 11111111，八进制 377，十六进制 FF", speech.spoken.last())
+        speech.spoken.clear()
+
+        vm.onRadixInputChange(10, "-")
+        val waiting = vm.state.value
+        assertNull(waiting.radixError)
+        assertEquals("-", waiting.radixValues[10])
+        assertEquals("", waiting.radixValues[2])
+        assertEquals("", waiting.radixValues[8])
+        assertEquals("", waiting.radixValues[16])
+        assertTrue(speech.spoken.isEmpty())
+
+        vm.onRadixInputChange(10, "-10")
+        assertNull(vm.state.value.radixError)
+        assertEquals("-1010", vm.state.value.radixValues[2])
+        assertEquals("二进制 -1010，八进制 -12，十六进制 -A", speech.spoken.last())
+    }
+
     // ---- 房贷 ----
 
     @Test

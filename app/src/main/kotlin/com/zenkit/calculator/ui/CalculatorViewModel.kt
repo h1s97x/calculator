@@ -521,6 +521,12 @@ class CalculatorViewModel(
                     radixValues = BaseConverter.BASES.associateWith { "" },
                     radixError = null,
                 )
+            } else if (trimmed == "-") {
+                // 负号是输入负数的中间态：不报错，同时清空其它进制避免展示过期结果。
+                st.copy(
+                    radixValues = BaseConverter.BASES.associateWith { b -> if (b == base) text else "" },
+                    radixError = null,
+                )
             } else {
                 when (val r = BaseConverter.convert(trimmed, base)) {
                     is BaseConverter.Result.Ok -> st.copy(radixValues = r.values, radixError = null)
