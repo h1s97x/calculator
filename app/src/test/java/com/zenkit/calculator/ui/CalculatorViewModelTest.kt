@@ -16,6 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1259,5 +1260,46 @@ class CalculatorViewModelTest {
         assertNotNull(result)
         val monthly = result.equalInstallment.monthlyPayment
         assertTrue(monthly > 2777.0 && monthly < 2778.0, "monthly=$monthly")
+    }
+
+    @Test
+    fun `init restores persisted history and voice setting`() {
+        val store = InMemoryHistoryStore()
+        runBlocking {
+            store.add(
+                HistoryRecord(
+                    expression = "1+2",
+                    value = "3",
+                    mode = Mode.STANDARD,
+                    angle = Angle.DEG,
+                    timestamp = 500L,
+                ),
+            )
+        }
+        val settings = InMemorySettingsStore(voiceEnabled = true)
+        val speech = RecordingSpeech()
+        val vm = createVm(store = store, settings = settings, speech = speech)
+
+        val restoredHistory = vm.state.value.history
+        assertEquals(1, restoredHistory.size)
+        assertEquals("1+2", restoredHistory.first().expression)
+        assertTrue(vm.state.value.voiceEnabled)
+
+        vm.press("7")
+        assertEquals("7", speech.spoken.last())
+    }
+
+    @Test
+    fun `init disables persisted voice when tts is unavailable`() {
+        val settings = InMemorySettingsStore(voiceEnabled = true)
+        val speech = RecordingSpeech(initialStatus = SpeechStatus.LANGUAGE_MISSING)
+        val vm = createVm(settings = settings, speech = speech)
+
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertEquals(SpeechStatus.LANGUAGE_MISSING, vm.state.value.speechStatus)
+        assertTrue(vm.state.value.showSpeechUnavailableDialog)
+        assertTrue(speech.spoken.isEmpty())
+        assertEquals(1, speech.stopCount)
     }
 }
