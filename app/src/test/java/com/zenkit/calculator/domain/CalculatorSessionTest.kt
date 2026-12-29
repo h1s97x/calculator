@@ -358,4 +358,27 @@ class CalculatorSessionTest {
         assertTrue(!function.evaluated)
         assertNull(function.lastResult)
     }
+
+    @Test
+    fun `starting new input or backspace after equals clears stale last expression`() {
+        val fresh = sessionWith(listOf("2", "+", "3", "=", "7"))
+        assertNull(fresh.lastResult)
+        assertNull(fresh.lastExpr)
+        assertNull(fresh.snapshot().lastExpr)
+
+        val edited = sessionWith(listOf("9", "×", "9", "=", "⌫"))
+        assertNull(edited.lastResult)
+        assertNull(edited.lastExpr)
+        assertNull(edited.snapshot().lastExpr)
+
+        // 损坏存档里只有 lastExpr 没有 lastResult 时，恢复后也应丢弃。
+        val corrupted = sessionWith(listOf("1", "+", "2", "="))
+            .snapshot()
+            .copy(evaluated = false, lastResult = null, lastExpr = "1+2")
+        val restored = CalculatorSession()
+        restored.restore(corrupted)
+        assertNull(restored.lastExpr)
+        assertEquals("3", restored.value)
+        assertEquals("1+2", restored.expression)
+    }
 }

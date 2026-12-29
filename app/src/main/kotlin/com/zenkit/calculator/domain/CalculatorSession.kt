@@ -48,9 +48,10 @@ class CalculatorSession(
         expression = snapshot.expression
         error = snapshot.error
         lastResult = snapshot.lastResult
-        lastExpr = snapshot.lastExpr
         // 缺少结果文本的完成态不可信，退回预览态。
         evaluated = snapshot.evaluated && snapshot.lastResult != null
+        // 没有结果时，残留的上次求值表达式同样不可信。
+        lastExpr = snapshot.lastExpr.takeIf { lastResult != null }
         mode = snapshot.mode
         angle = snapshot.angle
     }
@@ -106,6 +107,7 @@ class CalculatorSession(
                 expression = ""
                 evaluated = false
                 lastResult = null
+                lastExpr = null
             }
         }
         expression += key
@@ -157,6 +159,7 @@ class CalculatorSession(
             expression = if (s.length > 1) s.dropLast(1) else ""
             evaluated = false
             lastResult = null
+            lastExpr = null
             error = null
             return
         }
