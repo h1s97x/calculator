@@ -64,7 +64,6 @@ import com.zenkit.calculator.ui.components.ChevronLeftIcon
 import com.zenkit.calculator.ui.components.ChevronRightIcon
 import com.zenkit.calculator.ui.components.PickerSheet
 import com.zenkit.calculator.ui.components.PressableSurface
-import com.zenkit.calculator.ui.components.SectionHeader
 import com.zenkit.calculator.ui.components.StaggerReveal
 import com.zenkit.calculator.ui.components.SwapVertIcon
 import com.zenkit.calculator.ui.components.calcFieldColors
@@ -73,22 +72,26 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val QUICK_PAGES = listOf(
+private val EXCHANGE_GROUP = listOf(
     ConverterPage.EXCHANGE,
     ConverterPage.MORTGAGE,
-    ConverterPage.RADIX,
 )
 
-private val UNIT_PAGES = listOf(
+private val METRIC_GROUP = listOf(
     ConverterPage.LENGTH,
     ConverterPage.AREA,
     ConverterPage.VOLUME,
     ConverterPage.WEIGHT,
+)
+
+private val PHYSICS_GROUP = listOf(
     ConverterPage.TEMPERATURE,
     ConverterPage.SPEED,
     ConverterPage.PRESSURE,
     ConverterPage.POWER,
 )
+
+private val RADIX_GROUP = listOf(ConverterPage.RADIX)
 
 private enum class UnitTarget { FROM, TO }
 
@@ -130,32 +133,30 @@ private fun ConverterList(
     onOpen: (ConverterPage) -> Unit,
     scrollState: ScrollState,
 ) {
-    val c = LocalCalcColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
-            .padding(bottom = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(top = 8.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(
-            text = "换算工具",
-            modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-            fontSize = 24.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = c.digitContent,
+        ConverterGroupCard(pages = EXCHANGE_GROUP, startIndex = 0, onOpen = onOpen)
+        ConverterGroupCard(
+            pages = METRIC_GROUP,
+            startIndex = EXCHANGE_GROUP.size,
+            onOpen = onOpen,
         )
-        Text(
-            text = "单位、进制、房贷与汇率，全部离线可用",
-            modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
-            fontSize = 13.sp,
-            color = c.mutedText,
+        ConverterGroupCard(
+            pages = PHYSICS_GROUP,
+            startIndex = EXCHANGE_GROUP.size + METRIC_GROUP.size,
+            onOpen = onOpen,
         )
-        SectionHeader("常用")
-        ConverterGroupCard(pages = QUICK_PAGES, startIndex = 0, onOpen = onOpen)
-        SectionHeader("单位换算", modifier = Modifier.padding(top = 6.dp))
-        ConverterGroupCard(pages = UNIT_PAGES, startIndex = QUICK_PAGES.size, onOpen = onOpen)
+        ConverterGroupCard(
+            pages = RADIX_GROUP,
+            startIndex = EXCHANGE_GROUP.size + METRIC_GROUP.size + PHYSICS_GROUP.size,
+            onOpen = onOpen,
+        )
     }
 }
 
@@ -168,23 +169,25 @@ private fun ConverterGroupCard(
     val c = LocalCalcColors.current
     CalcCard(
         modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(6.dp),
+        shape = RoundedCornerShape(26.dp),
+        contentPadding = PaddingValues(4.dp),
     ) {
         pages.forEachIndexed { index, page ->
             StaggerReveal(index = startIndex + index) {
                 if (index > 0) {
                     HorizontalDivider(
-                        modifier = Modifier.padding(start = 64.dp, end = 16.dp),
+                        modifier = Modifier.padding(start = 68.dp, end = 16.dp),
                         color = c.divider.copy(alpha = 0.7f),
                     )
                 }
                 PressableSurface(
                     onClick = { onOpen(page) },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(22.dp),
                     color = c.card,
                     pressedColor = c.cardAlt,
                     pressedScale = 0.985f,
+                    onClickLabel = page.title,
                 ) {
                     Row(
                         modifier = Modifier
@@ -192,20 +195,11 @@ private fun ConverterGroupCard(
                             .padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .background(c.accentSoft, RoundedCornerShape(14.dp)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = converterBadge(page),
-                                color = c.onAccentSoft,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Spacer(Modifier.width(12.dp))
+                        ConverterIcon(
+                            page = page,
+                            modifier = Modifier.size(40.dp),
+                        )
+                        Spacer(Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = page.title,
@@ -213,14 +207,17 @@ private fun ConverterGroupCard(
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Medium,
                             )
-                            Text(
-                                text = converterSubtitle(page),
-                                color = c.mutedText,
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(top = 2.dp),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            val subtitle = converterListSubtitle(page)
+                            if (subtitle != null) {
+                                Text(
+                                    text = subtitle,
+                                    color = c.mutedText,
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                         ChevronRightIcon(modifier = Modifier.size(20.dp), color = c.faintText)
                     }
@@ -230,24 +227,17 @@ private fun ConverterGroupCard(
     }
 }
 
-private fun converterBadge(page: ConverterPage): String = when (page) {
-    ConverterPage.EXCHANGE -> "汇"
-    ConverterPage.MORTGAGE -> "贷"
-    ConverterPage.RADIX -> "进"
-    ConverterPage.LENGTH -> "长"
-    ConverterPage.AREA -> "面"
-    ConverterPage.VOLUME -> "体"
-    ConverterPage.WEIGHT -> "重"
-    ConverterPage.TEMPERATURE -> "温"
-    ConverterPage.SPEED -> "速"
-    ConverterPage.PRESSURE -> "压"
-    ConverterPage.POWER -> "功"
+private fun converterListSubtitle(page: ConverterPage): String? = when (page) {
+    ConverterPage.EXCHANGE -> "查询汇率换算货币"
+    ConverterPage.MORTGAGE -> "估算月供与贷款利息"
+    ConverterPage.RADIX -> "二八十六进制互转"
+    else -> null
 }
 
-private fun converterSubtitle(page: ConverterPage): String = when (page) {
-    ConverterPage.EXCHANGE -> "汇率换算与可编辑汇率表"
+private fun converterDetailSubtitle(page: ConverterPage): String = when (page) {
+    ConverterPage.EXCHANGE -> "查询汇率换算货币"
     ConverterPage.MORTGAGE -> "估算月供与贷款利息"
-    ConverterPage.RADIX -> "十进制 / 二进制 / 八进制 / 十六进制互转"
+    ConverterPage.RADIX -> "二八十六进制互转"
     else -> ConversionTables.byId(page.categoryId ?: "")?.description ?: ""
 }
 
@@ -287,7 +277,7 @@ private fun ConverterDetail(
                     color = c.digitContent,
                 )
                 Text(
-                    text = converterSubtitle(page),
+                    text = converterDetailSubtitle(page),
                     fontSize = 12.sp,
                     color = c.mutedText,
                     maxLines = 1,
