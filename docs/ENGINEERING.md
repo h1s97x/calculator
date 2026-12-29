@@ -1,45 +1,59 @@
 # 工程化试点（Calculator）
 
-更新于 2026-12-29。记录本仓 CI、测试、覆盖率与静态检查的现状，供后续铺开其他 ZenKit App 仓库参考。
+更新于 2026-12-30。记录本仓 CI、测试、覆盖率与静态检查的现状，供后续铺开其他 ZenKit App 仓库参考。
+
+构建环境：Gradle `9.8.2`、AGP `9.4.1`、Kotlin `2.4.21`、JVM `17`。
 
 ## CI（CNB）
 
-`.cnb.yml` 在 `main.push` 下新增 `build-and-test` 流水线，原有 `sync-to-github` 保持不变。
+`.cnb.yml` 在 `main.push` 下包含 `build-and-test` 与 `sync-to-github` 两条流水线。
 
 - 构建环境：`ci/android.Dockerfile`（`eclipse-temurin:17-jdk-jammy` + Android cmdline-tools + `platforms;android-36`、`build-tools;36.0.0`、`platform-tools`），由 CNB 的 `docker.build` 构建并缓存。
-- 公共库：流水线内把 `h1s97x/zenkit-common` 浅克隆到工作区同级目录 `${CNB_BUILD_WORKSPACE}/../zenkit-common`，通过 `-PzenkitCommonPath` 传入 composite build。
+- 公共库：通过 JitPack 坐标 `com.github.h1s97x:common:v0.1.0` 解析（首次需要联网），流水线不再克隆 `zenkit-common`。本地如需源码联调，仍可在 `settings.gradle.kts` 通过 `-PzenkitCommonPath=<zenkit-common 目录>` 走 composite build。
 - 命令：
 
   ```bash
   chmod +x ./gradlew
-  ./gradlew :app:testDebugUnitTest :app:assembleDebug \
-    -PzenkitCommonPath="${CNB_BUILD_WORKSPACE}/../zenkit-common" \
+  ./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck \
     --no-daemon --console=plain
   ```
 
 - Gradle 缓存：声明 `gradle:/root/.gradle:copy-on-write` 数据卷。
-- 状态：配置按 CNB 文档语法编写，**尚未在 CNB 上真实执行**（本次未推送，本地无法验证镜像构建和 CNB 网络/凭据）。
 
-## 本地基线（2026-12-29）
+## 本地基线（2026-12-30）
 
-- `:app:testDebugUnitTest`：101 项单元测试全部通过（0 失败 / 0 跳过）。
+- `:app:testDebugUnitTest`：14 个测试类、185 项单元测试全部通过（0 失败 / 0 错误 / 0 跳过）。
 - `:app:assembleDebug`：构建成功，产物 `app/build/outputs/apk/debug/app-debug.apk`。
-- 本地命令：`./gradlew :app:testDebugUnitTest :app:assembleDebug -PzenkitCommonPath=<zenkit-common 目录> --offline`（未运行 `gradlew --stop`）。
+- `:app:ktlintCheck`：主源码、单测源码与 Kotlin 脚本均通过，0 项告警。
+- 本地命令：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck`（未运行 `gradlew --stop`）。
 
 ## 覆盖率（Kover）
 
-- Gradle 缓存（`GRADLE_USER_HOME` 对应的 `caches/modules-2`）与 `~/.m2/repository` 中均无 `org.jetbrains.kotlinx.kover`（也无 JaCoCo）插件/依赖，离线无法解析，因此**未改动构建脚本接入 Kover**。
-- 当前基线：行覆盖率 / 指令覆盖率 **尚未测得**（联网准备后补记，不填猜测值）。
-- 联网准备步骤（在可访问 Maven 镜像的环境执行一次，之后可离线复用缓存）：
-  1. `gradle/libs.versions.toml` 增加 `kover = "0.9.11"`（当前 Gradle Plugin Portal 最新版），`[plugins]` 增加 `kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }`。
-  2. 根 `build.gradle.kts` 的 `plugins` 增加 `alias(libs.plugins.kover) apply false`；`app/build.gradle.kts` 的 `plugins` 增加 `alias(libs.plugins.kover)`。
-  3. 联网执行 `./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug`（任务名以 `./gradlew :app:tasks --all | grep -i kover` 为准），把报告中的行/指令覆盖率写入本节，并确认 `--offline` 可复跑。
+- 已接入 Kover Gradle 插件 `0.9.11`（`org.jetbrains.kotlinx.kover`）：版本写在 `gradle/libs.versions.toml`，根 `build.gradle.kts` 声明 `apply false`，`app/build.gradle.kts` 应用插件。
+- 首次解析需要联网，之后可复用 Gradle 缓存；已验证与当前 Gradle `9.8.2` / Kotlin `2.4.21` / AGP `9.4.1` 兼容。
+- 生成报告：
 
-## 静态检查（ktlint / detekt）
+  ```bash
+  ./gradlew :app:koverHtmlReportDebug :app:koverXmlReportDebug
+  ```
 
-- Gradle 缓存与本地 Maven 仓库中均无 `org.jlleitschuh.gradle.ktlint` 或 `io.gitlab.arturbosch.detekt` 插件，离线无法解析，因此**未接入**；当前无告警基线。
-- 联网准备步骤（二选一，推荐 ktlint）：
-  1. `gradle/libs.versions.toml` 增加 `ktlint = "15.0.1"`，`[plugins]` 增加 `ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }`。
-  2. 根 `build.gradle.kts` 增加 `alias(libs.plugins.ktlint) apply false`；`app/build.gradle.kts` 增加 `alias(libs.plugins.ktlint)`。
-  3. 联网执行 `./gradlew :app:ktlintCheck`（或 `:app:ktlintMainSourceSetCheck`），记录告警数；之后可 `--offline` 复跑。
-  - 备选 detekt 最新为 `1.23.8`，发布较早，需先确认与 Gradle 9.8.2 的兼容性。
+  报告位置：`app/build/reports/kover/htmlDebug/index.html`、`app/build/reports/kover/reportDebug.xml`。报告任务会自动触发该构建变体的单元测试。
+- 基线（2026-12-30，`:app` debug 变体，185 项 JVM 单元测试）：
+
+  | 指标 | 已覆盖 / 总数 | 覆盖率 |
+  | --- | --- | --- |
+  | 行（LINE） | 1463 / 4501 | 32.50% |
+  | 指令（INSTRUCTION） | 12037 / 42235 | 28.50% |
+  | 分支（BRANCH） | 1007 / 2218 | 45.40% |
+  | 方法（METHOD） | 224 / 583 | 38.42% |
+  | 类（CLASS） | 69 / 115 | 60.00% |
+
+- 说明：当前只统计本地 JVM 单元测试（不含 `androidTest` / 真机插桩测试），统计范围包含 Compose UI、Room 生成代码与 `BuildConfig` 等；本基线用于后续趋势对比，暂未配置 `koverVerify` 门禁阈值。
+
+## 静态检查（ktlint）
+
+- 已接入 ktlint Gradle 插件 `15.0.1`（`org.jlleitschuh.gradle.ktlint`，使用插件默认 ktlint `1.5.0`）：版本写在 `gradle/libs.versions.toml`，根 `build.gradle.kts` 声明 `apply false`，`app/build.gradle.kts` 应用插件；未额外接入 detekt。
+- 配置（根 `.editorconfig`）：采用 `ktlint_code_style = intellij_idea` 对齐现有写法；`ktlint_function_naming_ignore_when_annotated_with = Composable` 允许 Compose 组件首字母大写；关闭 6 条当前代码未遵循的换行类规则（`argument-list-wrapping`、`class-signature`、`comment-wrapping`、`condition-wrapping`、`function-signature`、`multiline-if-else`），其余规则全部启用。
+- 为通过检查只做了极小格式化修正：单测 1 处尾逗号与 1 处多余空行、主源码 2 处尾逗号与 1 处 import 排序，无逻辑改动。
+- 当前基线：`./gradlew :app:ktlintCheck` **0 项告警**；已纳入 CNB 的 `build-and-test` 流水线。
+- 后续可逐步开启上述关闭的规则并在 CI 中收紧，不建议使用 `ignoreFailures` 掩盖新告警。
