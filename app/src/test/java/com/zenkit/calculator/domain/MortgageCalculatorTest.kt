@@ -53,6 +53,29 @@ class MortgageCalculatorTest {
     }
 
     @Test
+    fun boundaryRatesAndTermsAreAccepted() {
+        val minTerm = MortgageCalculator.calculate(100_000.0, 3.0, 1)
+        assertNotNull(minTerm)
+        assertEquals(12, minTerm.months)
+        val maxRate = MortgageCalculator.calculate(100_000.0, 100.0, 1)
+        assertNotNull(maxRate)
+        assertTrue(maxRate.equalInstallment.monthlyPayment.isFinite())
+        val maxTerm = MortgageCalculator.calculate(100_000.0, 3.0, 100)
+        assertNotNull(maxTerm)
+        assertEquals(1200, maxTerm.months)
+    }
+
+    @Test
+    fun nonFiniteInputsAndOverflowResultsReturnNull() {
+        assertNull(MortgageCalculator.calculate(100_000.0, Double.NaN, 30))
+        assertNull(MortgageCalculator.calculate(100_000.0, Double.POSITIVE_INFINITY, 30))
+        assertNull(MortgageCalculator.calculate(Double.POSITIVE_INFINITY, 3.0, 30))
+        // 本金与总额超过 Double 上限时，中间结果溢出应视为非法而不是返回 Infinity。
+        assertNull(MortgageCalculator.calculate(Double.MAX_VALUE, 100.0, 100))
+        assertNull(MortgageCalculator.calculate(1e308, 12.0, 30))
+    }
+
+    @Test
     fun invalidInputsReturnNull() {
         assertNull(MortgageCalculator.calculate(0.0, 3.0, 30))
         assertNull(MortgageCalculator.calculate(-100.0, 3.0, 30))

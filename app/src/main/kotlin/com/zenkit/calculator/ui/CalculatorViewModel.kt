@@ -582,10 +582,17 @@ class CalculatorViewModel(
         if (amountWan == null || rate == null || yearsRaw == null) {
             return null to "请输入有效的贷款金额、年利率和年限"
         }
+        if (!amountWan.isFinite() || !rate.isFinite() || !yearsRaw.isFinite()) {
+            return null to "请输入有效的贷款金额、年利率和年限"
+        }
+        val principal = amountWan * 10000.0
+        if (!principal.isFinite() || principal <= 0.0) {
+            return null to "输入超出范围"
+        }
         if (amountWan <= 0.0 || rate < 0.0 || rate > 100.0 || yearsRaw <= 0.0 || yearsRaw % 1.0 != 0.0 || yearsRaw > 100.0) {
             return null to "请输入有效数值（年限为 1-100 的整数）"
         }
-        val result = MortgageCalculator.calculate(amountWan * 10000.0, rate, yearsRaw.toInt())
+        val result = MortgageCalculator.calculate(principal, rate, yearsRaw.toInt())
         return if (result == null) null to "输入超出范围" else result to null
     }
 

@@ -53,7 +53,7 @@ object MortgageCalculator {
         val monthlyDecrease = monthlyPrincipal * monthlyRate
         val principalInterest = monthlyRate * principal * (months + 1) / 2.0
 
-        return Result(
+        val result = Result(
             months = months,
             equalInstallment = EqualInstallment(
                 monthlyPayment = monthlyPayment,
@@ -67,5 +67,17 @@ object MortgageCalculator {
                 totalPayment = principal + principalInterest,
             ),
         )
+        // 极端大额或极端利率可能让中间结果溢出为 Infinity / NaN，视为输入超出范围。
+        val fields = listOf(
+            result.equalInstallment.monthlyPayment,
+            result.equalInstallment.totalInterest,
+            result.equalInstallment.totalPayment,
+            result.equalPrincipal.firstMonthPayment,
+            result.equalPrincipal.monthlyDecrease,
+            result.equalPrincipal.totalInterest,
+            result.equalPrincipal.totalPayment,
+        )
+        if (fields.any { !it.isFinite() }) return null
+        return result
     }
 }
