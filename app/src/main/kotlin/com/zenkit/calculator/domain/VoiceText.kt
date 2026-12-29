@@ -27,6 +27,7 @@ object VoiceText {
         "00" to "零零",
         "RAD" to "弧度",
         "DEG" to "角度",
+        "inv" to "反函数",
         "AC" to "清空",
         "⌫" to "退格",
         "Backspace" to "退格",

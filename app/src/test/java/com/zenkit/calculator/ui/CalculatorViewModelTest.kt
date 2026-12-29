@@ -149,6 +149,29 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun `voice announces angle and inverse control keys only when enabled`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.press("RAD")
+        vm.press("DEG")
+        vm.press("inv")
+        assertTrue(speech.spoken.isEmpty())
+
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+        vm.press("RAD")
+        assertEquals("弧度", speech.spoken.last())
+        vm.press("ANGLE")
+        assertEquals("角度", speech.spoken.last())
+        vm.press("ANGLE")
+        assertEquals("弧度", speech.spoken.last())
+        vm.press("DEG")
+        assertEquals("角度", speech.spoken.last())
+        vm.press("inv")
+        assertEquals("反函数", speech.spoken.last())
+    }
+
+    @Test
     fun `recent history shelf toggles`() {
         val vm = createVm()
         assertTrue(vm.state.value.recentHistoryExpanded)

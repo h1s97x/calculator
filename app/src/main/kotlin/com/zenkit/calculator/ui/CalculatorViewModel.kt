@@ -178,21 +178,26 @@ class CalculatorViewModel(
         when (key) {
             "inv" -> {
                 _state.update { it.copy(inv = !it.inv) }
+                speakControlKey("inv")
                 return
             }
             "ANGLE" -> {
-                session.changeAngle(nextAngle(session.angle))
+                val next = nextAngle(session.angle)
+                session.changeAngle(next)
                 pushState()
+                speakControlKey(if (next == Angle.RAD) "RAD" else "DEG")
                 return
             }
             "RAD" -> {
                 session.changeAngle(Angle.RAD)
                 pushState()
+                speakControlKey("RAD")
                 return
             }
             "DEG" -> {
                 session.changeAngle(Angle.DEG)
                 pushState()
+                speakControlKey("DEG")
                 return
             }
         }
@@ -215,6 +220,13 @@ class CalculatorViewModel(
         if (_state.value.voiceEnabled) {
             speakKey(key)
         }
+    }
+
+    /** 控制类按键（角度 / 反函数）的即时播报，不参与长按退格节流。 */
+    private fun speakControlKey(key: String) {
+        if (!_state.value.voiceEnabled) return
+        val text = VoiceText.keySpeech(key) ?: return
+        speech.speak(text)
     }
 
     private fun speakKey(key: String) {
