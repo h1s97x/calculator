@@ -12,11 +12,11 @@
 
 ## 工程与质量
 
-- [x] 单元测试 91 项全部通过（2026-12-29，`:app:testDebugUnitTest`：领域 + ViewModel + 返回优先级 + 设置存储）
+- [x] 单元测试 94 项全部通过（2026-12-29，`:app:testDebugUnitTest`：领域 + ViewModel + 返回优先级 + 设置存储）
 - [x] `:app:assembleDebug` 构建成功（2026-12-29）
 - [ ] Compose UI 仪器测试（当前界面验证依赖模拟器操作 + 截图，无自动化 UI 测试）
 - [x] 编译警告清理（2026-12-29：清理单测中 8 处多余类型转换，Kotlin 编译告警清零；仅剩 Gradle 对构建脚本 / 插件的弃用提示，非本仓代码）
-- [x] 在线汇率接口超时与各类错误的细分提示（`ExchangeRateErrors` 按异常类型 / HTTP 状态 / error-type 翻译；本项改动已提交但未运行单测与构建验证，留待下一轮补跑）
+- [x] 在线汇率接口超时与各类错误的细分提示（2026-12-29：`ExchangeRateErrors` 按异常类型 / HTTP 状态 / error-type 翻译；单测与 `:app:assembleDebug` 均已通过）
 - [ ] 语音播报扩展到换算页结果（当前仅计算器）
 - [ ] 横屏 / 平板自适应布局
 
