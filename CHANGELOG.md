@@ -2,7 +2,11 @@
 
 本文件格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。版本号见 `gradle.properties`（`VERSION_NAME` / `VERSION_CODE`），开发过程按「一提交一功能单元」的原子提交推进（`type(scope): 中文简述`），下面按版本汇总面向使用者的变化。
 
-## [Unreleased]
+## [0.0.2] - 2026-12-30
+
+### 变更
+
+- 版本升至 `0.0.2`（`VERSION_NAME=0.0.2`，`VERSION_CODE=2`）；包名 / `applicationId` 未改动，内容为本次整改与稳定性修复汇总
 
 ### 修复
 
