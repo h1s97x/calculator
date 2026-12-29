@@ -200,9 +200,19 @@ class CalculatorViewModel(
                 speech.speak(VoiceText.resultSpeech(session.value))
             }
         } else {
-            VoiceText.keySpeech(key)?.let { speech.speak(it) }
+            val text = VoiceText.keySpeech(key) ?: return
+            if (key == "⌫" || key == "Backspace") {
+                // 长按连续退格时限制播报频率，避免每个重复周期都重新朗读「退格」。
+                val now = clock()
+                val last = lastBackspaceSpeechAt
+                if (last != Long.MIN_VALUE && now - last in 0 until BACKSPACE_SPEECH_INTERVAL_MS) return
+                lastBackspaceSpeechAt = now
+            }
+            speech.speak(text)
         }
     }
+
+    private var lastBackspaceSpeechAt: Long = Long.MIN_VALUE
 
     private fun nextAngle(current: Angle): Angle = when (current) {
         Angle.DEG -> Angle.RAD
@@ -612,6 +622,7 @@ class CalculatorViewModel(
     }
 
     companion object {
+        private const val BACKSPACE_SPEECH_INTERVAL_MS = 800L
         private val FUNCTION_KEYS = setOf(
             "sin(", "cos(", "tan(", "asin(", "acos(", "atan(",
             "ln(", "log(", "exp(", "pow10(", "sqrt(", "sqr(", "abs(", "mod(",
