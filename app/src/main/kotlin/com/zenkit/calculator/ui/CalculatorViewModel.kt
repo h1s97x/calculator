@@ -559,12 +559,13 @@ class CalculatorViewModel(
             val drafts = st.fxRateDrafts.toMutableMap()
             drafts[code] = text
             val trimmed = text.trim()
+            // 手改汇率表后上一次的刷新提示已过期；非法草稿只在对应行内提示，不写入全局消息。
             if (trimmed.isEmpty()) {
-                return@update st.copy(fxRateDrafts = drafts)
+                return@update st.copy(fxRateDrafts = drafts, fxMessage = null)
             }
             val parsed = trimmed.toDoubleOrNull()
             if (parsed == null || !parsed.isFinite() || parsed <= 0.0) {
-                return@update st.copy(fxRateDrafts = drafts, fxMessage = "汇率需为大于 0 的数字")
+                return@update st.copy(fxRateDrafts = drafts, fxMessage = null)
             }
             val newTable = st.fxTable.withRate(code, parsed).copy(updatedAt = clock())
             exchangeRepository.updateManual(newTable)
