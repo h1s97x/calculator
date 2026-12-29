@@ -319,6 +319,16 @@ class ExchangeRateTest {
     }
 
     @Test
+    fun `zero amount stays zero when extreme rate ratio overflows`() {
+        val table = ExchangeRateTable.defaults()
+            .withRate("USD", 1e308)
+            .withRate("EUR", 1e-308)
+        assertEquals(0.0, table.convert(0.0, "USD", "EUR"))
+        assertEquals(0.0, table.convert(-0.0, "EUR", "USD"))
+        assertNull(table.convert(1.0, "USD", "EUR"))
+    }
+
+    @Test
     fun `convert avoids intermediate overflow between large rates`() {
         val table = ExchangeRateTable.defaults()
         val converted = table.convert(1e308, "USD", "GBP")
