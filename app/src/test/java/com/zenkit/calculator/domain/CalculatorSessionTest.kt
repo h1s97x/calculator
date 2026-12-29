@@ -284,4 +284,43 @@ class CalculatorSessionTest {
         assertEquals("5", s.preview)
         assertTrue(!s.evaluated)
     }
+
+    @Test
+    fun `double zero and euler constant start new expression after equals`() {
+        val s = sessionWith(listOf("2", "+", "3", "=", "00", "5"))
+        assertEquals("005", s.expression)
+        assertEquals("5", s.value)
+        assertTrue(!s.evaluated)
+        assertNull(s.lastResult)
+
+        val zero = sessionWith(listOf("2", "+", "3", "=", "00"))
+        assertEquals("00", zero.expression)
+        assertEquals("0", zero.value)
+
+        val euler = sessionWith(listOf("2", "+", "3", "=", "e"))
+        assertEquals("e", euler.expression)
+        assertTrue(!euler.evaluated)
+        assertNull(euler.lastResult)
+    }
+
+    @Test
+    fun `factorial after equals continues from result`() {
+        val s = sessionWith(listOf("5", "=", "!"))
+        assertEquals("5!", s.expression)
+        assertTrue(!s.evaluated)
+        s.press("=")
+        assertEquals("120", s.value)
+        assertTrue(s.evaluated)
+    }
+
+    @Test
+    fun `replay invalid record clears stale result and expression`() {
+        val s = sessionWith(listOf("2", "+", "3", "="))
+        assertTrue(s.evaluated)
+        assertEquals("5", s.lastResult)
+        s.replay(HistoryRecord("5÷0", "5", Mode.STANDARD, Angle.DEG, 2L))
+        assertEquals(ErrorCode.DIV_ZERO, s.error)
+        assertNull(s.lastResult)
+        assertNull(s.lastExpr)
+    }
 }

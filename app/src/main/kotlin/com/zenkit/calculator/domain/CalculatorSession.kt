@@ -94,7 +94,8 @@ class CalculatorSession(
         }
 
         if (evaluated) {
-            val startsNew = NEW_EXPRESSION_STARTS.matches(key) || key == "π" || key == "pi" || key == "("
+            val startsNew = key == "." || key == "e" || key == "π" || key == "pi" || key == "(" ||
+                NEW_EXPRESSION_STARTS.matches(key)
             if (startsNew) {
                 expression = ""
                 evaluated = false
@@ -176,6 +177,8 @@ class CalculatorSession(
             lastExpr = record.expression
             evaluated = true
         } else {
+            lastResult = null
+            lastExpr = null
             error = (r as EvalResult.Err).code
         }
     }
@@ -207,8 +210,8 @@ class CalculatorSession(
     }
 
     companion object {
-        private val OPERATORS = setOf("+", "-", "×", "÷", "*", "/", "^", "%")
-        private val NEW_EXPRESSION_STARTS = Regex("^[0-9.]$")
+        private val OPERATORS = setOf("+", "-", "×", "÷", "*", "/", "^", "%", "!")
+        private val NEW_EXPRESSION_STARTS = Regex("^[0-9]+$")
         private val FN_FRAGMENT = Regex("(?:sin|cos|tan|asin|acos|atan|ln|log|exp|pow10|sqrt|sqr|mod|abs)\\($")
     }
 }

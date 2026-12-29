@@ -1143,4 +1143,31 @@ class CalculatorViewModelTest {
         assertEquals(AppPage.CONVERTER, vm.state.value.page)
         assertNull(vm.state.value.converterPage)
     }
+
+    @Test
+    fun `double zero and factorial after equals behave consistently`() {
+        val vm = createVm()
+        vm.press("2")
+        vm.press("+")
+        vm.press("3")
+        vm.press("=")
+        vm.press("00")
+        assertEquals("00", vm.state.value.expression)
+        assertEquals("0", vm.state.value.display)
+        assertFalse(vm.state.value.evaluated)
+        vm.press("5")
+        vm.press("=")
+        assertEquals("5", vm.state.value.display)
+        assertEquals("005", vm.state.value.expression)
+
+        vm.press("AC")
+        vm.press("5")
+        vm.press("=")
+        vm.press("!")
+        assertEquals("5!", vm.state.value.expression)
+        assertFalse(vm.state.value.evaluated)
+        vm.press("=")
+        assertEquals("120", vm.state.value.display)
+        assertTrue(vm.state.value.evaluated)
+    }
 }
