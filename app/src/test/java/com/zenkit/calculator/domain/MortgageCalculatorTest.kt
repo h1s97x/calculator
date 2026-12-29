@@ -85,4 +85,16 @@ class MortgageCalculatorTest {
         assertNull(MortgageCalculator.calculate(100_000.0, 3.0, 0))
         assertNull(MortgageCalculator.calculate(100_000.0, 3.0, 101))
     }
+
+    @Test
+    fun tinyPositiveRatesApproximateZeroRatePayment() {
+        val expected = 1_000_000.0 / 360.0
+        for (rate in listOf(1e-10, 1e-12, 1e-14)) {
+            val r = MortgageCalculator.calculate(1_000_000.0, rate, 30)
+            assertNotNull(r, "利率 $rate 不应被判为溢出")
+            assertApprox(r.equalInstallment.monthlyPayment, expected, 1e-3)
+            assertApprox(r.equalInstallment.totalInterest, 0.0, 1e-3)
+            assertTrue(r.equalPrincipal.totalPayment.isFinite())
+        }
+    }
 }

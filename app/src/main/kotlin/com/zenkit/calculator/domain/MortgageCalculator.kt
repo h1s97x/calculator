@@ -1,6 +1,6 @@
 package com.zenkit.calculator.domain
 
-import kotlin.math.pow
+import kotlin.math.expm1
 
 /**
  * 房贷计算：等额本息与等额本金。
@@ -43,8 +43,9 @@ object MortgageCalculator {
         val monthlyPayment = if (monthlyRate == 0.0) {
             principal / months
         } else {
-            val factor = (1.0 + monthlyRate).pow(months)
-            principal * monthlyRate * factor / (factor - 1.0)
+            // expm1(n·log1p(r)) 在极小正利率下仍保持精度，避免 (1+r)^n - 1 相消为 0 或精度丢失。
+            val growthMinusOne = expm1(months * Math.log1p(monthlyRate))
+            principal * monthlyRate * (1.0 + growthMinusOne) / growthMinusOne
         }
         val installmentTotal = monthlyPayment * months
 
