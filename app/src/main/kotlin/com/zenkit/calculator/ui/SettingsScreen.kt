@@ -210,7 +210,7 @@ private fun AboutCard() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "ZenKit 计算器",
+                    text = "计算器",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = c.digitContent,
