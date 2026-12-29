@@ -685,7 +685,11 @@ class CalculatorViewModel(
                 when (val r = BaseConverter.convert(trimmed, base)) {
                     is BaseConverter.Result.Ok -> st.copy(radixValues = r.values, radixError = null)
                     is BaseConverter.Result.Empty -> st.copy(radixValues = drafts, radixError = null)
-                    is BaseConverter.Result.Err -> st.copy(radixValues = drafts, radixError = r.message)
+                    is BaseConverter.Result.Err -> st.copy(
+                        // 非法输入时清空其它进制，避免继续展示与当前输入不对应的过期结果。
+                        radixValues = BaseConverter.BASES.associateWith { b -> if (b == base) text else "" },
+                        radixError = r.message,
+                    )
                 }
             }
         }

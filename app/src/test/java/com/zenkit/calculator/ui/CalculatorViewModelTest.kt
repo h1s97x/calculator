@@ -1170,4 +1170,60 @@ class CalculatorViewModelTest {
         assertEquals("120", vm.state.value.display)
         assertTrue(vm.state.value.evaluated)
     }
+
+    @Test
+    fun `angle error after evaluation resets state for backspace editing`() {
+        val vm = createVm()
+        vm.press("RAD")
+        for (key in listOf("tan(", "90", ")", "=")) vm.press(key)
+        assertTrue(vm.state.value.evaluated)
+
+        vm.press("DEG")
+        vm.press("=")
+        assertEquals(ErrorCode.DOMAIN, vm.state.value.error)
+        assertFalse(vm.state.value.evaluated)
+        assertEquals("tan(90)", vm.state.value.expression)
+
+        vm.press("⌫")
+        assertNull(vm.state.value.error)
+        assertEquals("tan(90", vm.state.value.expression)
+        assertEquals("tan(90", vm.state.value.expressionLine)
+        assertEquals("tan(90", vm.state.value.display)
+    }
+
+    @Test
+    fun `radix invalid input clears stale conversions from other bases`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.RADIX)
+        vm.onRadixInputChange(10, "255")
+        assertEquals("FF", vm.state.value.radixValues[16])
+
+        vm.onRadixInputChange(10, "2x5")
+        val invalid = vm.state.value
+        assertEquals("2x5", invalid.radixValues[10])
+        assertEquals("", invalid.radixValues[2])
+        assertEquals("", invalid.radixValues[8])
+        assertEquals("", invalid.radixValues[16])
+        assertEquals("输入不合法：十进制只能输入 0-9 和负号", invalid.radixError)
+
+        vm.onRadixInputChange(10, "15")
+        assertNull(vm.state.value.radixError)
+        assertEquals("1111", vm.state.value.radixValues[2])
+        assertEquals("17", vm.state.value.radixValues[8])
+        assertEquals("F", vm.state.value.radixValues[16])
+    }
+
+    @Test
+    fun `tiny positive mortgage rate produces result instead of overflow error`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.MORTGAGE)
+        vm.onMortgageAmountChange("100")
+        vm.onMortgageRateChange("0.000000000001")
+        vm.onMortgageYearsChange("30")
+        assertNull(vm.state.value.mortgageError)
+        val result = vm.state.value.mortgageResult
+        assertNotNull(result)
+        val monthly = result.equalInstallment.monthlyPayment
+        assertTrue(monthly > 2777.0 && monthly < 2778.0, "monthly=$monthly")
+    }
 }
