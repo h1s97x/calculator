@@ -21,6 +21,7 @@ object HistoryRules {
      * 插入首位并裁剪到上限 200；重复表达式不去重。返回新列表。
      */
     fun insertTrimmed(current: List<HistoryRecord>, item: HistoryRecord, limit: Int = LIMIT): List<HistoryRecord> {
+        if (limit <= 0) return emptyList()
         val next = ArrayList<HistoryRecord>(minOf(current.size + 1, limit))
         next.add(item)
         for (r in current) {

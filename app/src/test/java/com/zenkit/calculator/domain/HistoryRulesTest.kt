@@ -3,6 +3,7 @@ package com.zenkit.calculator.domain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class HistoryRulesTest {
 
@@ -42,6 +43,13 @@ class HistoryRulesTest {
         assertEquals("1+1", cleaned.first().expression)
         assertEquals(Mode.STANDARD, cleaned.first().mode)
         assertEquals(Angle.DEG, cleaned.first().angle)
+    }
+
+    @Test
+    fun `non positive limit yields empty result without throwing`() {
+        val a = record(0)
+        assertTrue(HistoryRules.insertTrimmed(emptyList(), a, limit = 0).isEmpty())
+        assertTrue(HistoryRules.insertTrimmed(listOf(a), a, limit = -5).isEmpty())
     }
 
     @Test
