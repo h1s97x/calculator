@@ -659,9 +659,13 @@ class CalculatorViewModel(
         return st.copy(unitFromText = ConversionFormatter.format(converted), unitError = null)
     }
 
-    /** 输入到一半的数字（如负号、单独的小数点）：不报错，静默等待用户继续输入。 */
+    /**
+     * 输入到一半的数字（如负号、单独的小数点、只差指数的科学计数法 `1e` / `1e-`）：
+     * 不报错，静默等待用户继续输入。
+     */
     private fun String.isIncompleteNumber(): Boolean =
-        this == "-" || this == "+" || this == "." || this == "-." || this == "+."
+        this == "-" || this == "+" || this == "." || this == "-." || this == "+." ||
+            INCOMPLETE_EXPONENT.matches(this)
 
     // ---- 进制换算 ----
 
@@ -919,6 +923,9 @@ class CalculatorViewModel(
 
     companion object {
         private const val BACKSPACE_SPEECH_INTERVAL_MS = 800L
+
+        /** 已有有效尾数、仅差指数数字的输入（如 `1e`、`1e+`、`-2.5E-`）。 */
+        private val INCOMPLETE_EXPONENT = Regex("""^[+-]?(?:\d+\.?\d*|\.\d+)[eE][+-]?$""")
         private val FUNCTION_KEYS = setOf(
             "sin(", "cos(", "tan(", "asin(", "acos(", "atan(",
             "ln(", "log(", "exp(", "pow10(", "sqrt(", "sqr(", "abs(", "mod(",

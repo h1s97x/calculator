@@ -384,6 +384,20 @@ class CalculatorViewModelTest {
         assertNull(vm.state.value.unitError)
         assertEquals("-500", vm.state.value.unitToText)
 
+        for (partial in listOf("1e", "1e+", "-2.5E-")) {
+            vm.onUnitFromTextChange(partial)
+            assertNull(vm.state.value.unitError, partial)
+            assertEquals("", vm.state.value.unitToText, partial)
+        }
+        vm.onUnitFromTextChange("e")
+        assertEquals("请输入有效数字", vm.state.value.unitError)
+        vm.onUnitFromTextChange("1e3")
+        assertNull(vm.state.value.unitError)
+        assertEquals("100000", vm.state.value.unitToText)
+        vm.onUnitToTextChange("2e")
+        assertNull(vm.state.value.unitError)
+        assertEquals("", vm.state.value.unitFromText)
+
         vm.onUnitFromTextChange("abc")
         assertEquals("请输入有效数字", vm.state.value.unitError)
         assertEquals("", vm.state.value.unitToText)
