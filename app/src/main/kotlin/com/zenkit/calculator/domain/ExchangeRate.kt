@@ -29,7 +29,8 @@ data class ExchangeRateTable(
         val from = cnyPerUnit[fromCode] ?: return null
         val to = cnyPerUnit[toCode] ?: return null
         if (!from.isFinite() || !to.isFinite() || from <= 0.0 || to <= 0.0) return null
-        val result = amount * from / to
+        // 先求汇率比再乘金额，避免金额与较大源汇率先相乘时中间溢出。
+        val result = amount * (from / to)
         return if (result.isFinite()) result else null
     }
 

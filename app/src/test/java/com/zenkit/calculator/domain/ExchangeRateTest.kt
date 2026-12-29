@@ -317,4 +317,14 @@ class ExchangeRateTest {
         assertNull(table.rate("XXX"))
         assertEquals(ExchangeRateTable.DEFAULT_CURRENCIES.size, table.cnyPerUnit.size)
     }
+
+    @Test
+    fun `convert avoids intermediate overflow between large rates`() {
+        val table = ExchangeRateTable.defaults()
+        val converted = table.convert(1e308, "USD", "GBP")
+        assertNotNull(converted)
+        assertTrue(converted.isFinite() && converted > 0.0)
+        val expected = 1e308 * (7.15 / 9.25)
+        assertTrue(abs(converted - expected) <= 1e-9 * expected, "期望 ≈$expected，实际 $converted")
+    }
 }
