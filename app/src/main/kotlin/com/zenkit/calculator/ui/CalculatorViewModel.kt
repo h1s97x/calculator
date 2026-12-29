@@ -847,6 +847,9 @@ class CalculatorViewModel(
     }
 
     fun onFxRateDraftChange(code: String, text: String) {
+        // 基准货币 CNY 固定为 1、不支持的币种不会写入汇率表，直接忽略整次编辑，
+        // 避免草稿里残留无效键或把内置汇率的更新时间改成当前时间。
+        if (!isSupportedCurrency(code) || code == ExchangeRateTable.BASE_CODE) return
         _state.update { st ->
             val drafts = st.fxRateDrafts.toMutableMap()
             drafts[code] = text

@@ -561,6 +561,26 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun `rate draft ignores base and unsupported currency codes`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings, clock = { 9_000L })
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.refreshExchangeRates()
+        val messageBefore = vm.state.value.fxMessage
+
+        vm.onFxRateDraftChange("XXX", "2")
+        vm.onFxRateDraftChange("CNY", "2")
+
+        val st = vm.state.value
+        assertFalse(st.fxRateDrafts.containsKey("XXX"))
+        assertEquals("1", st.fxRateDrafts["CNY"])
+        assertEquals(0L, st.fxTable.updatedAt)
+        assertEquals(1.0, st.fxTable.rate("CNY"))
+        assertEquals(messageBefore, st.fxMessage)
+        assertNull(settings.loadExchangeTable())
+    }
+
+    @Test
     fun `valid rate draft updates table recomputes and persists`() {
         val settings = InMemorySettingsStore()
         val vm = createVm(settings = settings, clock = { 9_000L })
