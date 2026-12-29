@@ -91,19 +91,21 @@ class CalculatorSession(
             expression = ""
             error = null
             evaluated = false
+            lastResult = null
+            lastExpr = null
         }
 
         if (evaluated) {
-            val startsNew = key == "." || key == "e" || key == "π" || key == "pi" || key == "(" ||
-                NEW_EXPRESSION_STARTS.matches(key)
-            if (startsNew) {
-                expression = ""
-                evaluated = false
-                lastResult = null
-            } else if (key in OPERATORS) {
+            if (key in OPERATORS) {
                 // §4：求值后运算符基于结果续算。
                 expression = lastResult ?: expression
                 evaluated = false
+            } else {
+                // 求值后的非运算符按键（数字、常数、括号、函数片段等）开始新表达式，
+                // 避免把旧表达式拼在末尾导致显示与内部表达式错位。
+                expression = ""
+                evaluated = false
+                lastResult = null
             }
         }
         expression += key
@@ -111,29 +113,37 @@ class CalculatorSession(
 
     private fun compute() {
         if (expression.isEmpty()) {
-            error = ErrorCode.EMPTY
+            fail(ErrorCode.EMPTY)
             return
         }
-        val r = CalculatorEngine.evaluate(expression, angle)
-        if (r is EvalResult.Err) {
-            error = r.code
-            return
+        when (val r = CalculatorEngine.evaluate(expression, angle)) {
+            is EvalResult.Err -> fail(r.code)
+            is EvalResult.Ok -> {
+                val v = CalculatorFormatter.format(r.value)
+                // §4：求值后表达式区保留「完整表达式 =」，不被结果替换。
+                lastExpr = expression
+                lastResult = v
+                evaluated = true
+                error = null
+                addRecord(
+                    HistoryRecord(
+                        expression = expression,
+                        value = v,
+                        mode = mode,
+                        angle = angle,
+                        timestamp = clock(),
+                    )
+                )
+            }
         }
-        val v = CalculatorFormatter.format((r as EvalResult.Ok).value)
-        // §4：求值后表达式区保留「完整表达式 =」，不被结果替换。
-        lastExpr = expression
-        lastResult = v
-        evaluated = true
-        error = null
-        addRecord(
-            HistoryRecord(
-                expression = expression,
-                value = v,
-                mode = mode,
-                angle = angle,
-                timestamp = clock(),
-            )
-        )
+    }
+
+    /** 求值失败时清除上一次的完成态与旧结果，退格应编辑原表达式而不是截断旧结果。 */
+    private fun fail(code: ErrorCode) {
+        error = code
+        evaluated = false
+        lastResult = null
+        lastExpr = null
     }
 
     private fun backspace() {
@@ -211,7 +221,6 @@ class CalculatorSession(
 
     companion object {
         private val OPERATORS = setOf("+", "-", "×", "÷", "*", "/", "^", "%", "!")
-        private val NEW_EXPRESSION_STARTS = Regex("^[0-9]+$")
         private val FN_FRAGMENT = Regex("(?:sin|cos|tan|asin|acos|atan|ln|log|exp|pow10|sqrt|sqr|mod|abs)\\($")
     }
 }

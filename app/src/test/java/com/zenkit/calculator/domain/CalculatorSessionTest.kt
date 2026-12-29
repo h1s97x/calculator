@@ -323,4 +323,39 @@ class CalculatorSessionTest {
         assertNull(s.lastResult)
         assertNull(s.lastExpr)
     }
+
+    @Test
+    fun `re-evaluation error resets stale result so backspace edits expression`() {
+        val s = CalculatorSession(angle = Angle.RAD, clock = { 1000L })
+        for (key in listOf("tan(", "90", ")", "=")) s.press(key)
+        assertTrue(s.evaluated)
+        assertNotNull(s.lastResult)
+
+        s.changeAngle(Angle.DEG)
+        s.press("=")
+        assertEquals(ErrorCode.DOMAIN, s.error)
+        assertTrue(!s.evaluated)
+        assertNull(s.lastResult)
+        assertNull(s.lastExpr)
+
+        s.press("⌫")
+        assertNull(s.error)
+        assertEquals("tan(90", s.expression)
+        assertTrue(!s.evaluated)
+    }
+
+    @Test
+    fun `non operator keys after equals start a fresh expression`() {
+        val closing = sessionWith(listOf("2", "+", "3", "="))
+        closing.press(")")
+        assertEquals(")", closing.expression)
+        assertTrue(!closing.evaluated)
+        assertNull(closing.lastResult)
+
+        val function = sessionWith(listOf("6", "×", "7", "="))
+        function.press("sin(")
+        assertEquals("sin(", function.expression)
+        assertTrue(!function.evaluated)
+        assertNull(function.lastResult)
+    }
 }
