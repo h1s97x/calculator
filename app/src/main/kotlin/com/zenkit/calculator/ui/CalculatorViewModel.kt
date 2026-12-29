@@ -1,10 +1,8 @@
 package com.zenkit.calculator.ui
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.calculator.data.HistoryStore
 import com.zenkit.calculator.data.InMemorySettingsStore
 import com.zenkit.calculator.data.NoopSpeechAnnouncer
@@ -126,11 +124,13 @@ class CalculatorViewModel(
     /** 测试可注入的协程作用域与 IO 调度器；不传时使用 viewModelScope 与 Dispatchers.IO。 */
     private val coroutineScope: CoroutineScope? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle(),
 ) : ViewModel() {
 
     private val scope: CoroutineScope get() = coroutineScope ?: viewModelScope
 
     private val session = CalculatorSession(clock = clock)
+    private var settingsReturnPage: AppPage = AppPage.BASIC
     private val exchangeRepository: ExchangeRateRepository
 
     private val _state = MutableStateFlow(CalculatorUiState())
@@ -162,6 +162,8 @@ class CalculatorViewModel(
             mortgageResult = mortgage.first,
             mortgageError = mortgage.second,
         )
+        restoreFromSavedState()
+        pushState()
         scope.launch {
             store.history.collect { records ->
                 _state.update { it.copy(history = records) }
@@ -170,6 +172,158 @@ class CalculatorViewModel(
         scope.launch {
             speech.status.collect { status -> onSpeechStatusChanged(status) }
         }
+        scope.launch {
+            _state.collect { persistState(it) }
+        }
+    }
+
+    // ---- 进程重建恢复 ----
+
+    private fun restoreFromSavedState() {
+        if (savedStateHandle.contains(KEY_SESSION_EXPRESSION)) {
+            val mode = savedStateHandle.get<String>(KEY_SESSION_MODE)
+                ?.let { runCatching { Mode.valueOf(it) }.getOrNull() }
+                ?: Mode.STANDARD
+            val angle = savedStateHandle.get<String>(KEY_SESSION_ANGLE)
+                ?.let { runCatching { Angle.valueOf(it) }.getOrNull() }
+                ?: Angle.DEG
+            val errorName = savedStateHandle.get<String>(KEY_SESSION_ERROR).orEmpty()
+            val error = errorName.takeIf { it.isNotEmpty() }
+                ?.let { runCatching { ErrorCode.valueOf(it) }.getOrNull() }
+            session.restore(
+                CalculatorSession.Snapshot(
+                    expression = savedStateHandle.get<String>(KEY_SESSION_EXPRESSION).orEmpty(),
+                    evaluated = savedStateHandle.get<Boolean>(KEY_SESSION_EVALUATED) ?: false,
+                    error = error,
+                    lastResult = savedStateHandle.get<String>(KEY_SESSION_LAST_RESULT)
+                        ?.takeIf { it.isNotEmpty() },
+                    lastExpr = savedStateHandle.get<String>(KEY_SESSION_LAST_EXPR).orEmpty()
+                        .takeIf { it.isNotEmpty() },
+                    mode = mode,
+                    angle = angle,
+                ),
+            )
+        }
+        val st = _state.value
+        val page = savedStateHandle.get<String>(KEY_PAGE)
+            ?.let { runCatching { AppPage.valueOf(it) }.getOrNull() }
+            ?: st.page
+        val converterPage = if (page == AppPage.CONVERTER || page == AppPage.SETTINGS) {
+            savedStateHandle.get<String>(KEY_CONVERTER_PAGE).orEmpty()
+                .takeIf { it.isNotEmpty() }
+                ?.let { runCatching { ConverterPage.valueOf(it) }.getOrNull() }
+        } else {
+            null
+        }
+        savedStateHandle.get<String>(KEY_SETTINGS_RETURN_PAGE)
+            ?.let { runCatching { AppPage.valueOf(it) }.getOrNull() }
+            ?.takeIf { it != AppPage.SETTINGS }
+            ?.let { settingsReturnPage = it }
+
+        val savedCategory = savedStateHandle.get<String>(KEY_UNIT_CATEGORY)
+            ?.let { ConversionTables.byId(it) }
+        val category = savedCategory ?: ConversionTables.byId(st.unitCategoryId)
+        val unitCategoryId = category?.id ?: st.unitCategoryId
+        val unitFromId = savedStateHandle.get<String>(KEY_UNIT_FROM_ID)
+            ?.takeIf { category?.unit(it) != null }
+            ?: category?.defaultFromId
+            ?: st.unitFromId
+        val unitToId = savedStateHandle.get<String>(KEY_UNIT_TO_ID)
+            ?.takeIf { category?.unit(it) != null }
+            ?: category?.defaultToId
+            ?: st.unitToId
+
+        val radixValues = if (savedStateHandle.contains(radixKey(10))) {
+            BaseConverter.BASES.associateWith { base -> savedStateHandle.get<String>(radixKey(base)).orEmpty() }
+        } else {
+            st.radixValues
+        }
+        val mortgageAmountText = savedStateHandle.get<String>(KEY_MORTGAGE_AMOUNT) ?: st.mortgageAmountText
+        val mortgageRateText = savedStateHandle.get<String>(KEY_MORTGAGE_RATE) ?: st.mortgageRateText
+        val mortgageYearsText = savedStateHandle.get<String>(KEY_MORTGAGE_YEARS) ?: st.mortgageYearsText
+        val hasSavedMortgage = savedStateHandle.contains(KEY_MORTGAGE_AMOUNT)
+        val (mortgageResult, mortgageError) = if (hasSavedMortgage) {
+            calcMortgage(mortgageAmountText, mortgageRateText, mortgageYearsText)
+        } else {
+            st.mortgageResult to st.mortgageError
+        }
+
+        val fxFromCode = savedStateHandle.get<String>(KEY_FX_FROM_CODE)
+            ?.takeIf(::isSupportedCurrency)
+            ?: st.fxFromCode
+        val fxToCode = savedStateHandle.get<String>(KEY_FX_TO_CODE)
+            ?.takeIf { it != fxFromCode && isSupportedCurrency(it) }
+            ?: st.fxToCode.takeIf { it != fxFromCode }
+            ?: if (fxFromCode == "USD") "EUR" else "USD"
+        val fxFromText = if (savedStateHandle.contains(KEY_FX_FROM_TEXT)) {
+            savedStateHandle.get<String>(KEY_FX_FROM_TEXT).orEmpty()
+        } else {
+            st.fxFromText
+        }
+        val fxToText = if (savedStateHandle.contains(KEY_FX_TO_TEXT)) {
+            savedStateHandle.get<String>(KEY_FX_TO_TEXT).orEmpty()
+        } else {
+            st.fxToText
+        }
+
+        _state.value = st.copy(
+            page = page,
+            converterPage = converterPage,
+            showHistory = savedStateHandle.get<Boolean>(KEY_SHOW_HISTORY) ?: st.showHistory,
+            recentHistoryExpanded = savedStateHandle.get<Boolean>(KEY_RECENT_EXPANDED)
+                ?: st.recentHistoryExpanded,
+            inv = savedStateHandle.get<Boolean>(KEY_INV) ?: st.inv,
+            unitCategoryId = unitCategoryId,
+            unitFromId = unitFromId,
+            unitToId = unitToId,
+            unitFromText = savedStateHandle.get<String>(KEY_UNIT_FROM_TEXT) ?: st.unitFromText,
+            unitToText = savedStateHandle.get<String>(KEY_UNIT_TO_TEXT) ?: st.unitToText,
+            unitError = savedStateHandle.get<String>(KEY_UNIT_ERROR)?.takeIf { it.isNotEmpty() },
+            radixValues = radixValues,
+            radixError = savedStateHandle.get<String>(KEY_RADIX_ERROR)?.takeIf { it.isNotEmpty() },
+            mortgageAmountText = mortgageAmountText,
+            mortgageRateText = mortgageRateText,
+            mortgageYearsText = mortgageYearsText,
+            mortgageResult = mortgageResult,
+            mortgageError = mortgageError,
+            fxFromCode = fxFromCode,
+            fxToCode = fxToCode,
+            fxFromText = fxFromText,
+            fxToText = fxToText,
+        )
+    }
+
+    private fun persistState(st: CalculatorUiState) {
+        savedStateHandle[KEY_SESSION_EXPRESSION] = session.expression
+        savedStateHandle[KEY_SESSION_EVALUATED] = session.evaluated
+        savedStateHandle[KEY_SESSION_ERROR] = session.error?.name.orEmpty()
+        savedStateHandle[KEY_SESSION_LAST_RESULT] = session.lastResult.orEmpty()
+        savedStateHandle[KEY_SESSION_LAST_EXPR] = session.lastExpr.orEmpty()
+        savedStateHandle[KEY_SESSION_MODE] = session.mode.name
+        savedStateHandle[KEY_SESSION_ANGLE] = session.angle.name
+        savedStateHandle[KEY_PAGE] = st.page.name
+        savedStateHandle[KEY_CONVERTER_PAGE] = st.converterPage?.name.orEmpty()
+        savedStateHandle[KEY_SETTINGS_RETURN_PAGE] = settingsReturnPage.name
+        savedStateHandle[KEY_SHOW_HISTORY] = st.showHistory
+        savedStateHandle[KEY_RECENT_EXPANDED] = st.recentHistoryExpanded
+        savedStateHandle[KEY_INV] = st.inv
+        savedStateHandle[KEY_UNIT_CATEGORY] = st.unitCategoryId
+        savedStateHandle[KEY_UNIT_FROM_ID] = st.unitFromId
+        savedStateHandle[KEY_UNIT_TO_ID] = st.unitToId
+        savedStateHandle[KEY_UNIT_FROM_TEXT] = st.unitFromText
+        savedStateHandle[KEY_UNIT_TO_TEXT] = st.unitToText
+        savedStateHandle[KEY_UNIT_ERROR] = st.unitError.orEmpty()
+        for (base in BaseConverter.BASES) {
+            savedStateHandle[radixKey(base)] = st.radixValues[base].orEmpty()
+        }
+        savedStateHandle[KEY_RADIX_ERROR] = st.radixError.orEmpty()
+        savedStateHandle[KEY_MORTGAGE_AMOUNT] = st.mortgageAmountText
+        savedStateHandle[KEY_MORTGAGE_RATE] = st.mortgageRateText
+        savedStateHandle[KEY_MORTGAGE_YEARS] = st.mortgageYearsText
+        savedStateHandle[KEY_FX_FROM_CODE] = st.fxFromCode
+        savedStateHandle[KEY_FX_TO_CODE] = st.fxToCode
+        savedStateHandle[KEY_FX_FROM_TEXT] = st.fxFromText
+        savedStateHandle[KEY_FX_TO_TEXT] = st.fxToText
     }
 
     // ---- 计算器 ----
@@ -270,8 +424,6 @@ class CalculatorViewModel(
             AppPage.SETTINGS -> openSettings()
         }
     }
-
-    private var settingsReturnPage: AppPage = AppPage.BASIC
 
     /** 打开设置页，并记住来处，返回时回到原页面（科学 / 换算 / 详情页）。 */
     fun openSettings() {
@@ -762,13 +914,34 @@ class CalculatorViewModel(
         private fun isSupportedCurrency(code: String): Boolean =
             ExchangeRateTable.DEFAULT_CURRENCIES.any { it.code == code }
 
-        fun factory(
-            store: HistoryStore,
-            settingsStore: SettingsStore = InMemorySettingsStore(),
-            rateFetcher: ExchangeRateFetcher? = null,
-            speech: SpeechAnnouncer = NoopSpeechAnnouncer,
-        ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { CalculatorViewModel(store, settingsStore, rateFetcher, speech) }
-        }
+        internal fun radixKey(base: Int): String = "radix_$base"
+
+        internal const val KEY_SESSION_EXPRESSION = "session_expression"
+        internal const val KEY_SESSION_EVALUATED = "session_evaluated"
+        internal const val KEY_SESSION_ERROR = "session_error"
+        internal const val KEY_SESSION_LAST_RESULT = "session_last_result"
+        internal const val KEY_SESSION_LAST_EXPR = "session_last_expr"
+        internal const val KEY_SESSION_MODE = "session_mode"
+        internal const val KEY_SESSION_ANGLE = "session_angle"
+        internal const val KEY_PAGE = "page"
+        internal const val KEY_CONVERTER_PAGE = "converter_page"
+        internal const val KEY_SETTINGS_RETURN_PAGE = "settings_return_page"
+        internal const val KEY_SHOW_HISTORY = "show_history"
+        internal const val KEY_RECENT_EXPANDED = "recent_history_expanded"
+        internal const val KEY_INV = "inv"
+        internal const val KEY_UNIT_CATEGORY = "unit_category"
+        internal const val KEY_UNIT_FROM_ID = "unit_from_id"
+        internal const val KEY_UNIT_TO_ID = "unit_to_id"
+        internal const val KEY_UNIT_FROM_TEXT = "unit_from_text"
+        internal const val KEY_UNIT_TO_TEXT = "unit_to_text"
+        internal const val KEY_UNIT_ERROR = "unit_error"
+        internal const val KEY_RADIX_ERROR = "radix_error"
+        internal const val KEY_MORTGAGE_AMOUNT = "mortgage_amount"
+        internal const val KEY_MORTGAGE_RATE = "mortgage_rate"
+        internal const val KEY_MORTGAGE_YEARS = "mortgage_years"
+        internal const val KEY_FX_FROM_CODE = "fx_from_code"
+        internal const val KEY_FX_TO_CODE = "fx_to_code"
+        internal const val KEY_FX_FROM_TEXT = "fx_from_text"
+        internal const val KEY_FX_TO_TEXT = "fx_to_text"
     }
 }

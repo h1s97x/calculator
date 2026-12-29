@@ -3,6 +3,7 @@ package com.zenkit.calculator.domain
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 状态机与历史用例（移植自 legacy fixtures/golden-cases.json 的 sequence / replay 分组）。 */
@@ -123,6 +124,52 @@ class CalculatorSessionTest {
         assertEquals(Mode.SCIENTIFIC, s.mode)
         // 回填不写历史
         assertEquals(0, s.history.size)
+    }
+
+    @Test
+    fun `snapshot round trip restores expression result and settings`() {
+        val s = sessionWith(listOf("2", "+", "3", "=", "+", "4"))
+        s.changeAngle(Angle.RAD)
+        val snapshot = s.snapshot()
+        assertEquals("5+4", snapshot.expression)
+        assertTrue(!snapshot.evaluated)
+        assertEquals("5", snapshot.lastResult)
+        assertEquals("2+3", snapshot.lastExpr)
+        assertEquals(Angle.RAD, snapshot.angle)
+
+        val restored = CalculatorSession(clock = { 1000L })
+        restored.restore(snapshot)
+        assertEquals("5+4", restored.expression)
+        assertEquals("9", restored.value)
+        assertTrue(!restored.evaluated)
+        assertEquals(Angle.RAD, restored.angle)
+        assertEquals(Mode.STANDARD, restored.mode)
+        assertEquals(0, restored.history.size)
+
+        val evaluated = sessionWith(listOf("6", "×", "7", "="))
+        val restoredEvaluated = CalculatorSession()
+        restoredEvaluated.restore(evaluated.snapshot())
+        assertEquals("42", restoredEvaluated.value)
+        assertTrue(restoredEvaluated.evaluated)
+        assertEquals("6×7", restoredEvaluated.lastExpr)
+    }
+
+    @Test
+    fun `snapshot restores error state and evaluated without result falls back to preview`() {
+        val errorSession = sessionWith(listOf("5", "÷", "0", "="))
+        val restoredError = CalculatorSession()
+        restoredError.restore(errorSession.snapshot())
+        assertEquals(ErrorCode.DIV_ZERO, restoredError.error)
+        assertEquals("无法计算", restoredError.value)
+
+        val previewSession = sessionWith(listOf("1", "+", "2"))
+        val corrupted = previewSession.snapshot().copy(evaluated = true, lastResult = null)
+        val restored = CalculatorSession()
+        restored.restore(corrupted)
+        assertTrue(!restored.evaluated)
+        assertNull(restored.lastResult)
+        assertEquals("3", restored.value)
+        assertEquals("1+2", restored.expression)
     }
 
     @Test

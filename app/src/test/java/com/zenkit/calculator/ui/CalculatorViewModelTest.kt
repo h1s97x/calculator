@@ -1,5 +1,6 @@
 package com.zenkit.calculator.ui
 
+import androidx.lifecycle.SavedStateHandle
 import com.zenkit.calculator.data.InMemoryHistoryStore
 import com.zenkit.calculator.data.InMemorySettingsStore
 import com.zenkit.calculator.data.SpeechAnnouncer
@@ -63,6 +64,7 @@ class CalculatorViewModelTest {
         fetcher: ExchangeRateFetcher? = null,
         speech: SpeechAnnouncer = RecordingSpeech(),
         clock: () -> Long = { 1_000L },
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): CalculatorViewModel {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         scopes += scope
@@ -74,7 +76,15 @@ class CalculatorViewModelTest {
             clock = clock,
             coroutineScope = scope,
             ioDispatcher = Dispatchers.Unconfined,
+            savedStateHandle = savedStateHandle,
         )
+    }
+
+    /** 模拟进程被系统回收后重建：复制 SavedStateHandle 中的键值到新的句柄。 */
+    private fun copySavedState(handle: SavedStateHandle): SavedStateHandle {
+        val map = mutableMapOf<String, Any?>()
+        handle.keys().forEach { key -> map[key] = handle.get<Any?>(key) }
+        return SavedStateHandle(map)
     }
 
     // ---- 计算器与状态 ----
@@ -785,6 +795,175 @@ class CalculatorViewModelTest {
         vm.onFxRateDraftChange("USD", "7.0")
         vm.onFxFromTextChange("abc")
         assertEquals(before, speech.spoken.size)
+    }
+
+    // ---- 进程重建恢复 ----
+
+    @Test
+    fun `saved state restores calculator session and ui toggles`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        vm.selectPage(AppPage.SCIENTIFIC)
+        vm.press("RAD")
+        vm.press("inv")
+        vm.toggleRecentHistory()
+        vm.toggleHistory()
+        vm.press("1")
+        vm.press("2")
+        vm.press("+")
+        vm.press("8")
+
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        val st = restored.state.value
+        assertEquals(AppPage.SCIENTIFIC, st.page)
+        assertEquals(Mode.SCIENTIFIC, st.mode)
+        assertEquals(Angle.RAD, st.angle)
+        assertTrue(st.inv)
+        assertTrue(st.showHistory)
+        assertFalse(st.recentHistoryExpanded)
+        assertEquals("12+8", st.expression)
+        assertEquals("12+8", st.expressionLine)
+        assertEquals("20", st.display)
+        assertFalse(st.evaluated)
+
+        restored.press("=")
+        assertEquals("20", restored.state.value.display)
+        assertTrue(restored.state.value.evaluated)
+    }
+
+    @Test
+    fun `saved state restores evaluated result error and continued input`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        vm.press("2")
+        vm.press("+")
+        vm.press("3")
+        vm.press("=")
+
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        assertEquals("5", restored.state.value.display)
+        assertEquals("2+3 =", restored.state.value.expressionLine)
+        assertTrue(restored.state.value.evaluated)
+        restored.press("+")
+        restored.press("1")
+        restored.press("=")
+        assertEquals("6", restored.state.value.display)
+
+        val errorHandle = SavedStateHandle()
+        val errorVm = createVm(savedStateHandle = errorHandle)
+        errorVm.press("5")
+        errorVm.press("÷")
+        errorVm.press("0")
+        errorVm.press("=")
+
+        val restoredError = createVm(savedStateHandle = copySavedState(errorHandle))
+        assertEquals(ErrorCode.DIV_ZERO, restoredError.state.value.error)
+        assertEquals("无法计算", restoredError.state.value.display)
+        assertEquals("5÷0", restoredError.state.value.expression)
+        restoredError.press("⌫")
+        assertNull(restoredError.state.value.error)
+        assertEquals("5÷", restoredError.state.value.expression)
+    }
+
+    @Test
+    fun `saved state restores converter page inputs and drafts`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        vm.selectPage(AppPage.CONVERTER)
+        vm.openConverterPage(ConverterPage.LENGTH)
+        vm.onUnitFromTextChange("2")
+        assertEquals("200", vm.state.value.unitToText)
+        vm.openConverterPage(ConverterPage.MORTGAGE)
+        vm.onMortgageAmountChange("80")
+        vm.onMortgageRateChange("4.0")
+        vm.openConverterPage(ConverterPage.RADIX)
+        vm.onRadixInputChange(10, "255")
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.onFxFromTextChange("200")
+        vm.selectFxTo("EUR")
+
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        val st = restored.state.value
+        assertEquals(AppPage.CONVERTER, st.page)
+        assertEquals(ConverterPage.EXCHANGE, st.converterPage)
+        assertEquals("200", st.fxFromText)
+        assertEquals("25.641", st.fxToText)
+        assertEquals("EUR", st.fxToCode)
+        assertEquals("80", st.mortgageAmountText)
+        assertEquals("4.0", st.mortgageRateText)
+        assertNotNull(st.mortgageResult)
+        assertEquals("255", st.radixValues[10])
+        assertEquals("FF", st.radixValues[16])
+        assertEquals("length", st.unitCategoryId)
+        assertEquals("2", st.unitFromText)
+        assertEquals("200", st.unitToText)
+    }
+
+    @Test
+    fun `saved state restores settings return page and converter detail`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        vm.selectPage(AppPage.CONVERTER)
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.openSettings()
+
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        assertEquals(AppPage.SETTINGS, restored.state.value.page)
+        assertEquals(ConverterPage.EXCHANGE, restored.state.value.converterPage)
+        assertEquals(
+            BackAction.CLOSE_SETTINGS,
+            backActionFor(
+                restored.state.value.page,
+                restored.state.value.converterPage,
+                restored.state.value.showHistory,
+            ),
+        )
+        restored.closeSettings()
+        assertEquals(AppPage.CONVERTER, restored.state.value.page)
+        assertEquals(ConverterPage.EXCHANGE, restored.state.value.converterPage)
+    }
+
+    @Test
+    fun `malformed saved state falls back to safe defaults`() {
+        val handle = SavedStateHandle(
+            mapOf(
+                CalculatorViewModel.KEY_PAGE to "NOT_A_PAGE",
+                CalculatorViewModel.KEY_SETTINGS_RETURN_PAGE to "SETTINGS",
+                CalculatorViewModel.KEY_CONVERTER_PAGE to "NOT_A_CONVERTER",
+                CalculatorViewModel.KEY_UNIT_CATEGORY to "missing-category",
+                CalculatorViewModel.KEY_UNIT_FROM_ID to "bogus-unit",
+                CalculatorViewModel.KEY_FX_FROM_CODE to "ZZZ",
+                CalculatorViewModel.KEY_FX_TO_CODE to "ZZZ",
+                CalculatorViewModel.KEY_SESSION_EXPRESSION to "2+2",
+                CalculatorViewModel.KEY_SESSION_EVALUATED to true,
+                CalculatorViewModel.KEY_SESSION_LAST_RESULT to "",
+                CalculatorViewModel.KEY_SESSION_MODE to "NOPE",
+                CalculatorViewModel.KEY_SESSION_ANGLE to "NOPE",
+                CalculatorViewModel.KEY_SESSION_ERROR to "NOPE",
+                CalculatorViewModel.radixKey(10) to "",
+                CalculatorViewModel.radixKey(2) to "",
+                CalculatorViewModel.radixKey(8) to "",
+                CalculatorViewModel.radixKey(16) to "",
+            ),
+        )
+        val vm = createVm(savedStateHandle = handle)
+        val st = vm.state.value
+        assertEquals(AppPage.BASIC, st.page)
+        assertNull(st.converterPage)
+        assertEquals(Mode.STANDARD, st.mode)
+        assertEquals(Angle.DEG, st.angle)
+        assertTrue(!st.evaluated)
+        assertNull(st.error)
+        assertEquals("2+2", st.expression)
+        assertEquals("4", st.display)
+        assertEquals("CNY", st.fxFromCode)
+        assertEquals("USD", st.fxToCode)
+        assertEquals("length", st.unitCategoryId)
+        assertEquals("m", st.unitFromId)
+        assertEquals("cm", st.unitToId)
+        assertEquals("", st.radixValues[10])
+        // 未保存的历史面板状态仍按默认值加载
+        assertFalse(st.showHistory)
     }
 
     // ---- 历史记录单条删除 ----

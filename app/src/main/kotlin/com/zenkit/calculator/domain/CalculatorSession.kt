@@ -23,6 +23,38 @@ class CalculatorSession(
     private val _history = mutableListOf<HistoryRecord>()
     val history: List<HistoryRecord> get() = _history
 
+    /** 可持久化的会话快照（进程重建后恢复计算状态）。 */
+    data class Snapshot(
+        val expression: String,
+        val evaluated: Boolean,
+        val error: ErrorCode?,
+        val lastResult: String?,
+        val lastExpr: String?,
+        val mode: Mode,
+        val angle: Angle,
+    )
+
+    fun snapshot(): Snapshot = Snapshot(
+        expression = expression,
+        evaluated = evaluated,
+        error = error,
+        lastResult = lastResult,
+        lastExpr = lastExpr,
+        mode = mode,
+        angle = angle,
+    )
+
+    fun restore(snapshot: Snapshot) {
+        expression = snapshot.expression
+        error = snapshot.error
+        lastResult = snapshot.lastResult
+        lastExpr = snapshot.lastExpr
+        // 缺少结果文本的完成态不可信，退回预览态。
+        evaluated = snapshot.evaluated && snapshot.lastResult != null
+        mode = snapshot.mode
+        angle = snapshot.angle
+    }
+
     /** 实时预览：不写历史、不设置完成态。 */
     val preview: String
         get() {
