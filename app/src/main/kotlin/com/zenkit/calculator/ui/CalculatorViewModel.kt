@@ -185,7 +185,8 @@ class CalculatorViewModel(
                 viewModelScope.launch { store.add(record) }
             }
         }
-        pushState()
+        // 只有真正发起求值（按 =）才触发错误摇晃，切换角度 / 大写等不应重复震动。
+        pushState(errorAttempt = key == "=")
         if (_state.value.voiceEnabled) {
             speakKey(key)
         }
@@ -252,7 +253,7 @@ class CalculatorViewModel(
 
     fun replay(record: HistoryRecord) {
         session.replay(record)
-        pushState()
+        pushState(errorAttempt = true)
         val page = if (session.mode == Mode.SCIENTIFIC) AppPage.SCIENTIFIC else AppPage.BASIC
         _state.update { it.copy(showHistory = false, page = page) }
     }
@@ -270,7 +271,7 @@ class CalculatorViewModel(
         }
     }
 
-    private fun pushState() {
+    private fun pushState(errorAttempt: Boolean = false) {
         val exprLine = if (session.evaluated) {
             "${session.lastExpr ?: session.expression} ="
         } else {
@@ -284,7 +285,7 @@ class CalculatorViewModel(
                 expression = session.expression,
                 evaluated = session.evaluated,
                 error = session.error,
-                errorTick = if (session.error != null) it.errorTick + 1 else it.errorTick,
+                errorTick = if (errorAttempt && session.error != null) it.errorTick + 1 else it.errorTick,
                 mode = session.mode,
                 angle = session.angle,
                 rmbText = rmb,

@@ -86,6 +86,20 @@ class CalculatorSessionTest {
     }
 
     @Test
+    fun `backspace clears error before editing expression`() {
+        val s = sessionWith(listOf("5", "÷", "0", "="))
+        assertEquals(ErrorCode.DIV_ZERO, s.error)
+        s.press("⌫")
+        assertEquals(null, s.error)
+        assertEquals("5÷", s.expression)
+        assertTrue(!s.evaluated)
+        // 再输入 0 并求值应重新报除数不能为零。
+        s.press("0")
+        s.press("=")
+        assertEquals(ErrorCode.DIV_ZERO, s.error)
+    }
+
+    @Test
     fun `mode switch does not clear expression`() {
         val s = sessionWith(listOf("2", "+", "3"))
         s.changeMode(Mode.SCIENTIFIC)

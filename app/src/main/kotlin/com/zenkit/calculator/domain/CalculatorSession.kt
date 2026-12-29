@@ -104,6 +104,10 @@ class CalculatorSession(
     }
 
     private fun backspace() {
+        // 错误态下按退格：先清除错误提示，再从表达式末尾删一个字符。
+        if (error != null) {
+            error = null
+        }
         // §4：求值后从结果字符串删除末字符。
         if (evaluated && lastResult != null) {
             val s = lastResult!!
