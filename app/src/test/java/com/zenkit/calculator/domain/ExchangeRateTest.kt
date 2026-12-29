@@ -297,4 +297,24 @@ class ExchangeRateTest {
         assertEquals("网络异常", ExchangeRateErrors.describe(RuntimeException()))
         assertEquals("自定义错误", ExchangeRateErrors.describe(RuntimeException("自定义错误")))
     }
+
+    @Test
+    fun `tiny positive rate survives serialize and parse round trip`() {
+        val table = ExchangeRateTable.defaults(updatedAt = 33L).withRate("USD", 1e-9)
+        val raw = table.serialize()
+        assertTrue(raw.contains("USD=1.0E-9"), raw)
+        val parsed = ExchangeRateTable.parseOrDefault(raw, 33L)
+        assertEquals(33L, parsed.updatedAt)
+        val usd = parsed.rate("USD")
+        assertNotNull(usd)
+        assertTrue(usd > 0.0 && usd < 1e-8, "USD=$usd")
+        assertApprox(parsed.rate("EUR"), 7.80)
+    }
+
+    @Test
+    fun `withRate ignores unknown currency codes`() {
+        val table = ExchangeRateTable.defaults().withRate("XXX", 2.0)
+        assertNull(table.rate("XXX"))
+        assertEquals(ExchangeRateTable.DEFAULT_CURRENCIES.size, table.cnyPerUnit.size)
+    }
 }

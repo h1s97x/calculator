@@ -34,7 +34,9 @@ data class ExchangeRateTable(
     }
 
     fun withRate(code: String, cnyPerUnitValue: Double): ExchangeRateTable {
-        if (code == BASE_CODE || !cnyPerUnitValue.isFinite() || cnyPerUnitValue <= 0.0) return this
+        if (code == BASE_CODE || code !in DEFAULT_RATES || !cnyPerUnitValue.isFinite() || cnyPerUnitValue <= 0.0) {
+            return this
+        }
         val next = LinkedHashMap(cnyPerUnit)
         next[code] = cnyPerUnitValue
         return copy(cnyPerUnit = next)
@@ -46,7 +48,10 @@ data class ExchangeRateTable(
         for (c in DEFAULT_CURRENCIES) {
             val v = cnyPerUnit[c.code] ?: continue
             if (sb.isNotEmpty()) sb.append('\n')
-            sb.append(c.code).append('=').append(String.format(Locale.US, "%.8f", v))
+            val fixed = String.format(Locale.US, "%.8f", v)
+            // 极小正数按 8 位小数会舍入成 0，重新解析时被当成非法缓存；此时保留可回读的原始数值文本。
+            val text = if (fixed.toDoubleOrNull()?.let { it > 0.0 } == true) fixed else v.toString()
+            sb.append(c.code).append('=').append(text)
         }
         return sb.toString()
     }

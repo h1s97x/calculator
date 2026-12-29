@@ -61,7 +61,8 @@ class OpenErApiExchangeRateFetcher(
                 if (c.code == ExchangeRateTable.BASE_CODE) continue
                 val perCny = rates.optDouble(c.code, Double.NaN)
                 if (perCny.isFinite() && perCny > 0.0) {
-                    out[c.code] = 1.0 / perCny
+                    val cnyPerUnit = 1.0 / perCny
+                    if (cnyPerUnit.isFinite() && cnyPerUnit > 0.0) out[c.code] = cnyPerUnit
                 }
             }
             if (out.size <= 1) throw IOException("未获取到有效汇率")
