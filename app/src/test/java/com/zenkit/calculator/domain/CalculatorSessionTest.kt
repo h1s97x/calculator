@@ -186,4 +186,102 @@ class CalculatorSessionTest {
         assertEquals("1", s.history.last().expression.removePrefix("0+"))
         assertNotNull(s.history.firstOrNull())
     }
+
+    @Test
+    fun `empty session shows zero and blank preview`() {
+        val s = CalculatorSession()
+        assertEquals("", s.preview)
+        assertEquals("0", s.value)
+        s.press("AC")
+        assertEquals("0", s.value)
+        assertEquals(0, s.history.size)
+    }
+
+    @Test
+    fun `backspace on single digit result clears expression`() {
+        val s = sessionWith(listOf("5", "=", "⌫"))
+        assertEquals("", s.expression)
+        assertEquals("0", s.value)
+        assertTrue(!s.evaluated)
+        assertNull(s.lastResult)
+    }
+
+    @Test
+    fun `digit or constant start after equals clears previous result`() {
+        val s = sessionWith(listOf("2", "+", "3", "=", "(", "1", "+", "1", ")"))
+        assertEquals("(1+1)", s.expression)
+        assertEquals("2", s.value)
+        assertTrue(!s.evaluated)
+        assertNull(s.lastResult)
+
+        val p = sessionWith(listOf("2", "+", "3", "=", "π"))
+        assertEquals("π", p.expression)
+        assertTrue(!p.evaluated)
+        assertNull(p.lastResult)
+    }
+
+    @Test
+    fun `operator after equals continues from result for all operators`() {
+        for (op in listOf("+", "-", "×", "÷", "^", "%")) {
+            val s = sessionWith(listOf("8", "=", op))
+            assertEquals("8$op", s.expression)
+            assertTrue(!s.evaluated, "运算符 $op 后应回到编辑态")
+        }
+    }
+
+    @Test
+    fun `replay invalid record shows error without writing history`() {
+        val s = CalculatorSession(clock = { 1000L })
+        for (key in listOf("2", "+", "3", "=")) s.press(key)
+        assertEquals(1, s.history.size)
+
+        s.replay(HistoryRecord("5÷0", "5", Mode.SCIENTIFIC, Angle.RAD, 2L))
+        assertEquals(ErrorCode.DIV_ZERO, s.error)
+        assertEquals("无法计算", s.value)
+        assertEquals("5÷0", s.expression)
+        assertEquals(Mode.SCIENTIFIC, s.mode)
+        assertEquals(Angle.RAD, s.angle)
+        assertEquals(1, s.history.size)
+        assertTrue(!s.evaluated)
+    }
+
+    @Test
+    fun `backspace removes every function fragment`() {
+        val fragments = listOf(
+            "sin(", "cos(", "tan(", "asin(", "acos(", "atan(",
+            "ln(", "log(", "exp(", "pow10(", "sqrt(", "sqr(", "mod(", "abs(",
+        )
+        for (f in fragments) {
+            val s = CalculatorSession()
+            s.press(f)
+            s.press("⌫")
+            assertEquals("", s.expression, "片段 $f 应整体删除")
+        }
+        val mixed = sessionWith(listOf("1", "+", "cos("))
+        mixed.press("⌫")
+        assertEquals("1+", mixed.expression)
+    }
+
+    @Test
+    fun `replaceExpression clears previous result and error`() {
+        val s = sessionWith(listOf("5", "÷", "0", "="))
+        s.replaceExpression("sqrt(9)")
+        assertEquals("sqrt(9)", s.expression)
+        assertNull(s.error)
+        assertNull(s.lastResult)
+        assertNull(s.lastExpr)
+        assertEquals("3", s.value)
+        assertTrue(!s.evaluated)
+    }
+
+    @Test
+    fun `angle change keeps expression and preview`() {
+        val s = sessionWith(listOf("2", "+", "3"))
+        s.changeAngle(Angle.RAD)
+        assertEquals("2+3", s.expression)
+        assertEquals("5", s.preview)
+        s.changeAngle(Angle.GRAD)
+        assertEquals("5", s.preview)
+        assertTrue(!s.evaluated)
+    }
 }

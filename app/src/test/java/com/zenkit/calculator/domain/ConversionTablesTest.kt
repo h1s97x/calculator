@@ -119,4 +119,70 @@ class ConversionTablesTest {
         assertEquals("1e-7", ConversionFormatter.format(1e-7))
         assertEquals("错误", ConversionFormatter.format(Double.NaN))
     }
+
+    @Test
+    fun allCategoryDefaultsAndIdsAreValid() {
+        assertEquals(8, ConversionTables.all.map { it.id }.toSet().size)
+        for (category in ConversionTables.all) {
+            assertEquals(category, ConversionTables.byId(category.id))
+            assertNotNull(category.unit(category.defaultFromId), "${category.id} 缺少默认源单位")
+            assertNotNull(category.unit(category.defaultToId), "${category.id} 缺少默认目标单位")
+            val ids = category.units.map { it.id }
+            assertEquals(ids.size, ids.toSet().size, "${category.id} 存在重复单位 ID")
+            assertNotNull(category.convert(category.defaultFromId, category.defaultToId, 1.0))
+        }
+    }
+
+    @Test
+    fun everyUnitConvertsToItself() {
+        for (category in ConversionTables.all) {
+            for (unit in category.units) {
+                assertConvert(category, unit.id, unit.id, 12.5, 12.5, 1e-9)
+            }
+        }
+    }
+
+    @Test
+    fun roundTripsAcrossUnitsWithinTolerance() {
+        val pairs = listOf(
+            Triple(ConversionTables.LENGTH, "mi" to "km", 1.609344),
+            Triple(ConversionTables.WEIGHT, "lb" to "kg", 0.45359237),
+            Triple(ConversionTables.VOLUME, "gal" to "l", 3.785411784),
+            Triple(ConversionTables.PRESSURE, "atm" to "psi", 14.695948775513449),
+            Triple(ConversionTables.POWER, "hp" to "kw", 0.73549875),
+        )
+        for ((category, pair, expected) in pairs) {
+            val (from, to) = pair
+            val forward = category.convert(from, to, 1.0)
+            assertNotNull(forward)
+            assertTrue(abs(forward - expected) <= 1e-9 * maxOf(1.0, expected), "$from -> $to: $forward")
+            val back = category.convert(to, from, forward)
+            assertNotNull(back)
+            assertTrue(abs(back - 1.0) <= 1e-9, "$to -> $from 回程: $back")
+        }
+    }
+
+    @Test
+    fun temperatureBoundariesAndRoundTrip() {
+        assertConvert(ConversionTables.TEMPERATURE, "c", "k", -273.15, 0.0, 1e-12)
+        assertConvert(ConversionTables.TEMPERATURE, "k", "f", 0.0, -459.67, 1e-12)
+        assertConvert(ConversionTables.TEMPERATURE, "f", "k", -459.67, 0.0, 1e-9)
+        for ((from, to) in listOf("c" to "f", "f" to "k", "k" to "c")) {
+            val v = ConversionTables.TEMPERATURE.convert(from, to, 37.0)
+            assertNotNull(v)
+            val back = ConversionTables.TEMPERATURE.convert(to, from, v)
+            assertNotNull(back)
+            assertTrue(abs(back - 37.0) <= 1e-9, "$from -> $to -> $from 回程: $back")
+        }
+    }
+
+    @Test
+    fun nonFiniteAndOverflowValuesReturnNull() {
+        val c = ConversionTables.LENGTH
+        assertNull(c.convert("m", "cm", Double.POSITIVE_INFINITY))
+        assertNull(c.convert("m", "cm", Double.NEGATIVE_INFINITY))
+        assertNull(c.convert("mi", "mm", 1e308))
+        assertNull(ConversionTables.TEMPERATURE.convert("c", "f", 1e308))
+        assertNull(ConversionTables.TEMPERATURE.convert("c", "f", Double.NaN))
+    }
 }
