@@ -45,14 +45,18 @@ object MortgageCalculator {
         } else {
             // expm1(n·log1p(r)) 在极小正利率下仍保持精度，避免 (1+r)^n - 1 相消为 0 或精度丢失。
             val growthMinusOne = expm1(months * Math.log1p(monthlyRate))
-            principal * monthlyRate * (1.0 + growthMinusOne) / growthMinusOne
+            // 先算有界的月利率因子 r·(1+g)/g ≈ r/g + r（不超过 1/months + r），再乘本金，
+            // 避免大额本金叠加高利率长年限时 principal·r·(1+g) 中间溢出被误判为超范围。
+            val rateFactor = monthlyRate * (1.0 + growthMinusOne) / growthMinusOne
+            principal * rateFactor
         }
         val installmentTotal = monthlyPayment * months
 
         val monthlyPrincipal = principal / months
         val firstMonthPayment = monthlyPrincipal + principal * monthlyRate
         val monthlyDecrease = monthlyPrincipal * monthlyRate
-        val principalInterest = monthlyRate * principal * (months + 1) / 2.0
+        // 先取 (months + 1) / 2 再乘，避免乘 months + 1 后中间结果溢出。
+        val principalInterest = monthlyRate * principal * ((months + 1) / 2.0)
 
         val result = Result(
             months = months,

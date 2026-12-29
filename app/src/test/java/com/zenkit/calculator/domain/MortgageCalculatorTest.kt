@@ -76,6 +76,27 @@ class MortgageCalculatorTest {
     }
 
     @Test
+    fun hugePrincipalHighRateAvoidsIntermediateOverflow() {
+        // 数学上月供约 8.33e298、各结果字段都在 Double 范围内，旧写法 principal·r·(1+g) 先溢出会误报超范围。
+        val r = MortgageCalculator.calculate(1e300, 100.0, 100)
+        assertNotNull(r)
+        assertEquals(1200, r.months)
+
+        fun assertRel(actual: Double, expected: Double, label: String) {
+            assertTrue(actual.isFinite(), "$label 应为有限值，实际 $actual")
+            assertTrue(abs(actual - expected) <= 1e-9 * expected, "$label 期望 ≈$expected，实际 $actual")
+        }
+
+        assertRel(r.equalInstallment.monthlyPayment, 8.333333333333334e298, "等额本息月供")
+        assertRel(r.equalInstallment.totalPayment, 1e302, "等额本息还款总额")
+        assertRel(r.equalInstallment.totalInterest, 9.900000000000001e301, "等额本息总利息")
+        assertRel(r.equalPrincipal.firstMonthPayment, 8.416666666666666e298, "等额本金首月")
+        assertRel(r.equalPrincipal.monthlyDecrease, 6.944444444444444e295, "等额本金月递减")
+        assertRel(r.equalPrincipal.totalInterest, 5.0041666666666665e301, "等额本金总利息")
+        assertRel(r.equalPrincipal.totalPayment, 5.104166666666666e301, "等额本金还款总额")
+    }
+
+    @Test
     fun invalidInputsReturnNull() {
         assertNull(MortgageCalculator.calculate(0.0, 3.0, 30))
         assertNull(MortgageCalculator.calculate(-100.0, 3.0, 30))
