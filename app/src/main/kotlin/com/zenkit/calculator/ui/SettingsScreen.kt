@@ -22,21 +22,27 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.calculator.BuildConfig
+import com.zenkit.calculator.data.SpeechStatus
+import com.zenkit.calculator.data.openSystemTtsSettings
 import com.zenkit.calculator.ui.components.CalcCard
 import com.zenkit.calculator.ui.components.ChevronLeftIcon
 import com.zenkit.calculator.ui.components.PressableSurface
@@ -101,6 +107,7 @@ fun SettingsScreen(
                     SectionHeader("偏好设置")
                     VoiceCard(
                         enabled = state.voiceEnabled,
+                        speechStatus = state.speechStatus,
                         onToggle = { viewModel.setVoiceEnabled(it) },
                     )
                 }
@@ -121,11 +128,62 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (state.showSpeechUnavailableDialog) {
+        SpeechUnavailableDialog(onDismiss = { viewModel.dismissSpeechUnavailableDialog() })
+    }
+}
+
+@Composable
+private fun SpeechUnavailableDialog(onDismiss: () -> Unit) {
+    val c = LocalCalcColors.current
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = c.card,
+        titleContentColor = c.digitContent,
+        textContentColor = c.mutedText,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Text(
+                text = "系统语音不可用",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Text(
+                text = "没有检测到可用的中文语音数据，暂时无法播报。请先下载系统语音包（约 17MB），安装后返回即可开启语音播报。",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    openSystemTtsSettings(context)
+                },
+                colors = ButtonDefaults.textButtonColors(contentColor = c.accent),
+            ) {
+                Text("去下载", fontWeight = FontWeight.SemiBold)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                colors = ButtonDefaults.textButtonColors(contentColor = c.mutedText),
+            ) {
+                Text("取消")
+            }
+        },
+    )
 }
 
 @Composable
 private fun VoiceCard(
     enabled: Boolean,
+    speechStatus: SpeechStatus,
     onToggle: (Boolean) -> Unit,
 ) {
     val c = LocalCalcColors.current
@@ -171,10 +229,16 @@ private fun VoiceCard(
                         }
                     }
                 }
+                val unavailable = speechStatus == SpeechStatus.ENGINE_MISSING ||
+                    speechStatus == SpeechStatus.LANGUAGE_MISSING
                 Text(
-                    text = "实时播报计算器按键与结果，以及换算页的换算结果；使用系统离线文字转语音引擎，开启时会立即朗读一句提示。",
+                    text = if (unavailable) {
+                        "当前系统缺少中文语音数据，开启前需先下载安装语音包。"
+                    } else {
+                        "实时播报计算器按键与结果，以及换算页的换算结果；使用系统离线文字转语音引擎，开启时会立即朗读一句提示。"
+                    },
                     modifier = Modifier.padding(top = 6.dp),
-                    color = c.mutedText,
+                    color = if (unavailable) c.error else c.mutedText,
                     fontSize = 12.sp,
                     lineHeight = 17.sp,
                 )

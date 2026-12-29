@@ -10,6 +10,7 @@ import com.zenkit.calculator.data.InMemorySettingsStore
 import com.zenkit.calculator.data.NoopSpeechAnnouncer
 import com.zenkit.calculator.data.SettingsStore
 import com.zenkit.calculator.data.SpeechAnnouncer
+import com.zenkit.calculator.data.SpeechStatus
 import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.BaseConverter
 import com.zenkit.calculator.domain.CalculatorSession
@@ -82,6 +83,10 @@ data class CalculatorUiState(
     val page: AppPage = AppPage.BASIC,
     val inv: Boolean = false,
     val voiceEnabled: Boolean = false,
+    /** 系统 TTS 可用性（由 SpeechAnnouncer 上报）。 */
+    val speechStatus: SpeechStatus = SpeechStatus.READY,
+    /** 语音不可用时尝试开启，弹出「去下载语音数据」引导弹窗。 */
+    val showSpeechUnavailableDialog: Boolean = false,
     // 换算
     val converterPage: ConverterPage? = null,
     val unitCategoryId: String = "length",
@@ -145,6 +150,7 @@ class CalculatorViewModel(
         val mortgage = calcMortgage(amountText, rateText, yearsText)
         _state.value = _state.value.copy(
             voiceEnabled = settingsStore.isVoiceEnabled(),
+            speechStatus = speech.status.value,
             fxTable = cached,
             fxFromCode = fxFrom,
             fxToCode = fxTo,
@@ -160,6 +166,9 @@ class CalculatorViewModel(
             store.history.collect { records ->
                 _state.update { it.copy(history = records) }
             }
+        }
+        scope.launch {
+            speech.status.collect { status -> onSpeechStatusChanged(status) }
         }
     }
 
@@ -290,6 +299,11 @@ class CalculatorViewModel(
     // ---- 设置 / 语音 ----
 
     fun setVoiceEnabled(enabled: Boolean) {
+        if (enabled && isSpeechUnavailable(_state.value.speechStatus)) {
+            // 系统缺少中文语音数据或引擎：不打开开关，改为引导下载语音包。
+            _state.update { it.copy(showSpeechUnavailableDialog = true) }
+            return
+        }
         settingsStore.setVoiceEnabled(enabled)
         _state.update { it.copy(voiceEnabled = enabled) }
         if (enabled) {
@@ -299,6 +313,38 @@ class CalculatorViewModel(
             speech.stop()
         }
     }
+
+    fun dismissSpeechUnavailableDialog() {
+        _state.update { it.copy(showSpeechUnavailableDialog = false) }
+    }
+
+    /** 从系统语音设置返回后重新检测 TTS 引擎与中文语音数据。 */
+    fun refreshSpeechStatus() {
+        speech.refresh()
+    }
+
+    private fun onSpeechStatusChanged(status: SpeechStatus) {
+        val unavailable = isSpeechUnavailable(status)
+        val wasEnabled = _state.value.voiceEnabled
+        if (unavailable && wasEnabled) {
+            settingsStore.setVoiceEnabled(false)
+            speech.stop()
+        }
+        _state.update {
+            it.copy(
+                speechStatus = status,
+                voiceEnabled = if (unavailable && wasEnabled) false else it.voiceEnabled,
+                showSpeechUnavailableDialog = if (unavailable && wasEnabled) {
+                    true
+                } else {
+                    it.showSpeechUnavailableDialog
+                },
+            )
+        }
+    }
+
+    private fun isSpeechUnavailable(status: SpeechStatus): Boolean =
+        status == SpeechStatus.ENGINE_MISSING || status == SpeechStatus.LANGUAGE_MISSING
 
     /** 换算页结果播报：语音关闭或没有有效结果时保持静默。 */
     private fun speakConversion(text: String?) {

@@ -3,6 +3,7 @@ package com.zenkit.calculator.ui
 import com.zenkit.calculator.data.InMemoryHistoryStore
 import com.zenkit.calculator.data.InMemorySettingsStore
 import com.zenkit.calculator.data.SpeechAnnouncer
+import com.zenkit.calculator.data.SpeechStatus
 import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.ErrorCode
 import com.zenkit.calculator.domain.ExchangeRateFetcher
@@ -13,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,9 +26,13 @@ import kotlin.test.assertTrue
 /** ViewModel 状态流转、持久化与语音播报用例（注入单线程作用域，全部同步执行）。 */
 class CalculatorViewModelTest {
 
-    private class RecordingSpeech : SpeechAnnouncer {
+    private class RecordingSpeech(
+        initialStatus: SpeechStatus = SpeechStatus.READY,
+    ) : SpeechAnnouncer {
         val spoken = mutableListOf<String>()
         var stopCount = 0
+        var refreshCount = 0
+        override val status = MutableStateFlow(initialStatus)
 
         override fun speak(text: String) {
             spoken += text
@@ -34,6 +40,10 @@ class CalculatorViewModelTest {
 
         override fun stop() {
             stopCount += 1
+        }
+
+        override fun refresh() {
+            refreshCount += 1
         }
 
         override fun shutdown() = Unit
@@ -252,6 +262,57 @@ class CalculatorViewModelTest {
         val spokenBefore = speech.spoken.size
         vm.press("7")
         assertEquals(spokenBefore, speech.spoken.size)
+    }
+
+
+    @Test
+    fun `voice enable is blocked with download prompt while tts engine is missing`() {
+        val settings = InMemorySettingsStore()
+        val speech = RecordingSpeech(initialStatus = SpeechStatus.ENGINE_MISSING)
+        val vm = createVm(settings = settings, speech = speech)
+        assertEquals(SpeechStatus.ENGINE_MISSING, vm.state.value.speechStatus)
+        vm.setVoiceEnabled(true)
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertTrue(vm.state.value.showSpeechUnavailableDialog)
+        assertTrue(speech.spoken.isEmpty())
+        vm.dismissSpeechUnavailableDialog()
+        assertFalse(vm.state.value.showSpeechUnavailableDialog)
+    }
+
+    @Test
+    fun `missing chinese language data blocks voice enable`() {
+        val settings = InMemorySettingsStore()
+        val speech = RecordingSpeech(initialStatus = SpeechStatus.LANGUAGE_MISSING)
+        val vm = createVm(settings = settings, speech = speech)
+        vm.setVoiceEnabled(true)
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertTrue(vm.state.value.showSpeechUnavailableDialog)
+        assertTrue(speech.spoken.isEmpty())
+    }
+
+    @Test
+    fun `speech becoming unavailable disables voice and prompts download`() {
+        val settings = InMemorySettingsStore()
+        val speech = RecordingSpeech()
+        val vm = createVm(settings = settings, speech = speech)
+        vm.setVoiceEnabled(true)
+        assertTrue(vm.state.value.voiceEnabled)
+        speech.status.value = SpeechStatus.LANGUAGE_MISSING
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertEquals(SpeechStatus.LANGUAGE_MISSING, vm.state.value.speechStatus)
+        assertTrue(vm.state.value.showSpeechUnavailableDialog)
+        assertEquals(1, speech.stopCount)
+    }
+
+    @Test
+    fun `refresh speech status delegates to announcer`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.refreshSpeechStatus()
+        assertEquals(1, speech.refreshCount)
     }
 
     @Test
