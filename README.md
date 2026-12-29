@@ -31,7 +31,7 @@
 ./gradlew :app:testDebugUnitTest
 ```
 
-项目依赖共享库 `com.zenkit:common`。如果本地有 zenkit-common 源码，可加 `-PzenkitCommonPath=<zenkit-common 目录>` 以源码方式一起构建。
+项目依赖共享库 `zenkit-common`（JitPack 坐标 `com.github.h1s97x:common:v0.1.0`，仓库 `https://jitpack.io`，首次解析需要联网）。如果本地有 zenkit-common 源码，可加 `-PzenkitCommonPath=<zenkit-common 目录>` 以源码方式一起构建。
 
 ## 权限与隐私
 
