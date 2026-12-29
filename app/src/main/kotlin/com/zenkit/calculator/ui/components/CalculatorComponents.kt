@@ -58,8 +58,11 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,10 +127,14 @@ fun PressableSurface(
     repeatIntervalMillis: Long = 65L,
     haptics: Haptics = rememberHaptics(),
     onClickLabel: String? = null,
+    role: Role = Role.Button,
+    selected: Boolean? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
     val currentHaptics by rememberUpdatedState(haptics)
+    val semanticRole = role
+    val semanticSelected = selected
     val scope = rememberCoroutineScope()
     var pressed by remember { mutableStateOf(false) }
 
@@ -179,6 +186,8 @@ fun PressableSurface(
                 }
             }
             .semantics {
+                this.role = semanticRole
+                if (semanticSelected != null) this.selected = semanticSelected
                 if (enabled) {
                     onClick(label = onClickLabel) {
                         currentOnClick()
@@ -391,6 +400,7 @@ fun <T> PickerSheet(
                     color = rowBg,
                     pressedColor = if (isSelected) c.accentSoft else c.cardAlt,
                     pressedScale = 0.985f,
+                    selected = isSelected,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),

@@ -42,6 +42,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -306,7 +309,9 @@ private fun ConverterDetail(
 private fun ErrorBanner(text: String, modifier: Modifier = Modifier) {
     val c = LocalCalcColors.current
     Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         shape = RoundedCornerShape(16.dp),
         color = c.errorSoft,
     ) {
@@ -935,7 +940,8 @@ private fun ExchangePage(state: CalculatorUiState, viewModel: CalculatorViewMode
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp),
+                            .padding(top = 10.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                         shape = RoundedCornerShape(14.dp),
                         color = if (isError) c.errorSoft else c.successSoft,
                     ) {
@@ -1151,6 +1157,7 @@ private fun RateRow(
                 ) {
                     Text(
                         text = "需为大于 0 的数字",
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         color = c.error,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,

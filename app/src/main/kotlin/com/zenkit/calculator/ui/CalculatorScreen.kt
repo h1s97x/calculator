@@ -49,6 +49,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -311,6 +314,7 @@ private fun ActionChip(
         color = bg,
         pressedColor = if (active) c.accentSoft else c.cardAlt,
         pressedScale = 0.94f,
+        selected = active,
     ) {
         Text(
             text = label,
@@ -376,6 +380,7 @@ private fun DisplayCard(state: CalculatorUiState) {
                     val code = runCatching { ErrorCode.valueOf(target.removePrefix("err:")) }
                         .getOrDefault(ErrorCode.UNKNOWN)
                     Surface(
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         shape = RoundedCornerShape(14.dp),
                         color = c.errorSoft,
                     ) {
