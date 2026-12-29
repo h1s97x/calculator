@@ -593,12 +593,14 @@ class CalculatorViewModel(
     }
 
     fun selectUnitFrom(unitId: String) {
+        if (ConversionTables.byId(_state.value.unitCategoryId)?.unit(unitId) == null) return
         _state.update { recomputeUnitFrom(it.copy(unitFromId = unitId)) }
         persistUnitSelection()
         speakUnitResult(resultSideTo = true)
     }
 
     fun selectUnitTo(unitId: String) {
+        if (ConversionTables.byId(_state.value.unitCategoryId)?.unit(unitId) == null) return
         _state.update { recomputeUnitFrom(it.copy(unitToId = unitId)) }
         persistUnitSelection()
         speakUnitResult(resultSideTo = true)
@@ -737,12 +739,12 @@ class CalculatorViewModel(
         if (!amountWan.isFinite() || !rate.isFinite() || !yearsRaw.isFinite()) {
             return null to "请输入有效的贷款金额、年利率和年限"
         }
-        val principal = amountWan * 10000.0
-        if (!principal.isFinite() || principal <= 0.0) {
-            return null to "输入超出范围"
-        }
         if (amountWan <= 0.0 || rate < 0.0 || rate > 100.0 || yearsRaw <= 0.0 || yearsRaw % 1.0 != 0.0 || yearsRaw > 100.0) {
             return null to "请输入有效数值（年限为 1-100 的整数）"
+        }
+        val principal = amountWan * 10000.0
+        if (!principal.isFinite()) {
+            return null to "输入超出范围"
         }
         val result = MortgageCalculator.calculate(principal, rate, yearsRaw.toInt())
         return if (result == null) null to "输入超出范围" else result to null
@@ -771,6 +773,7 @@ class CalculatorViewModel(
     }
 
     fun selectFxFrom(code: String) {
+        if (!isSupportedCurrency(code)) return
         _state.update { st ->
             if (st.fxToCode == code) {
                 st.copy(
@@ -790,6 +793,7 @@ class CalculatorViewModel(
     }
 
     fun selectFxTo(code: String) {
+        if (!isSupportedCurrency(code)) return
         _state.update { st ->
             if (st.fxFromCode == code) {
                 st.copy(
@@ -810,11 +814,13 @@ class CalculatorViewModel(
 
     fun swapFxCurrencies() {
         _state.update { st ->
+            // 互换后以原目标金额作为新源金额，并按当前汇率表重新计算目标值；
+            // 原源输入非法时目标为空，避免把非法文本当作换算结果展示。
             st.copy(
                 fxFromCode = st.fxToCode,
                 fxToCode = st.fxFromCode,
                 fxFromText = st.fxToText,
-                fxToText = st.fxFromText,
+                fxToText = fxConverted(st.fxTable, st.fxToText, st.fxToCode, st.fxFromCode),
             )
         }
         persistFxPair()

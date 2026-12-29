@@ -1001,4 +1001,146 @@ class CalculatorViewModelTest {
         vm.clearHistory()
         assertTrue(vm.state.value.history.isEmpty())
     }
+
+    @Test
+    fun `swap exchange drops invalid source text and recomputes from target`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.onFxFromTextChange("abc")
+        assertEquals("", vm.state.value.fxToText)
+
+        vm.swapFxCurrencies()
+        val swapped = vm.state.value
+        assertEquals("USD", swapped.fxFromCode)
+        assertEquals("CNY", swapped.fxToCode)
+        assertEquals("", swapped.fxFromText)
+        assertEquals("", swapped.fxToText)
+
+        vm.onFxToTextChange("100")
+        assertEquals("13.986", vm.state.value.fxFromText)
+        vm.swapFxCurrencies()
+        assertEquals("CNY", vm.state.value.fxFromCode)
+        assertEquals("USD", vm.state.value.fxToCode)
+        assertEquals("100", vm.state.value.fxFromText)
+        assertEquals("13.986", vm.state.value.fxToText)
+    }
+
+    @Test
+    fun `unsupported currency and unit selections are ignored`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings)
+        vm.selectPage(AppPage.CONVERTER)
+        vm.openConverterPage(ConverterPage.LENGTH)
+        vm.onUnitFromTextChange("2")
+        vm.selectUnitFrom("bogus")
+        vm.selectUnitTo("bogus")
+        assertEquals("m", vm.state.value.unitFromId)
+        assertEquals("cm", vm.state.value.unitToId)
+        assertEquals("200", vm.state.value.unitToText)
+        assertNull(settings.loadUnitSelection("length"))
+
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        val before = vm.state.value.fxToText
+        vm.selectFxFrom("ZZZ")
+        vm.selectFxTo("ZZZ")
+        assertEquals("CNY", vm.state.value.fxFromCode)
+        assertEquals("USD", vm.state.value.fxToCode)
+        assertEquals(before, vm.state.value.fxToText)
+        assertNull(settings.loadFxPair())
+    }
+
+    @Test
+    fun `mortgage negative amount and boundary inputs report consistent errors`() {
+        val settings = InMemorySettingsStore()
+        val vm = createVm(settings = settings)
+        vm.openConverterPage(ConverterPage.MORTGAGE)
+
+        vm.onMortgageAmountChange("-5")
+        assertEquals("请输入有效数值（年限为 1-100 的整数）", vm.state.value.mortgageError)
+        vm.onMortgageAmountChange("0")
+        assertEquals("请输入有效数值（年限为 1-100 的整数）", vm.state.value.mortgageError)
+
+        vm.onMortgageAmountChange("100")
+        vm.onMortgageRateChange("100.1")
+        assertEquals("请输入有效数值（年限为 1-100 的整数）", vm.state.value.mortgageError)
+        vm.onMortgageYearsChange("20.5")
+        vm.onMortgageRateChange("3.1")
+        assertEquals("请输入有效数值（年限为 1-100 的整数）", vm.state.value.mortgageError)
+        vm.onMortgageYearsChange("101")
+        assertEquals("请输入有效数值（年限为 1-100 的整数）", vm.state.value.mortgageError)
+
+        vm.onMortgageYearsChange("100")
+        assertNull(vm.state.value.mortgageError)
+        assertNotNull(vm.state.value.mortgageResult)
+
+        vm.onMortgageYearsChange("1")
+        vm.onMortgageRateChange("0")
+        assertNull(vm.state.value.mortgageError)
+        assertNotNull(vm.state.value.mortgageResult)
+    }
+
+    @Test
+    fun `refresh is ignored while a refresh is already running`() {
+        var fetchCount = 0
+        lateinit var vm: CalculatorViewModel
+        vm = createVm(
+            fetcher = ExchangeRateFetcher {
+                fetchCount += 1
+                if (fetchCount == 1) vm.refreshExchangeRates()
+                mapOf("USD" to 7.0)
+            },
+            clock = { 8_000L },
+        )
+        vm.openConverterPage(ConverterPage.EXCHANGE)
+        vm.refreshExchangeRates()
+        assertEquals(1, fetchCount)
+        assertEquals("汇率已更新", vm.state.value.fxMessage)
+        assertFalse(vm.state.value.fxRefreshing)
+        assertEquals(7.0, vm.state.value.fxTable.rate("USD"))
+    }
+
+    @Test
+    fun `unit conversion reports invalid and out-of-range numbers`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.LENGTH)
+        vm.onUnitFromTextChange("1e999")
+        assertEquals("请输入有效数字", vm.state.value.unitError)
+        assertEquals("", vm.state.value.unitToText)
+
+        vm.onUnitFromTextChange("1e308")
+        assertEquals("无法换算该数值", vm.state.value.unitError)
+        assertEquals("", vm.state.value.unitToText)
+
+        vm.onUnitFromTextChange("1e304")
+        assertNull(vm.state.value.unitError)
+        assertTrue(vm.state.value.unitToText.startsWith("1e+306"), vm.state.value.unitToText)
+
+        vm.openConverterPage(ConverterPage.TEMPERATURE)
+        vm.onUnitFromTextChange("-40")
+        assertEquals("-40", vm.state.value.unitToText)
+        vm.onUnitToTextChange("212")
+        assertEquals("100", vm.state.value.unitFromText)
+    }
+
+    @Test
+    fun `page switching updates mode and closes history`() {
+        val vm = createVm()
+        vm.toggleHistory()
+        vm.selectPage(AppPage.SCIENTIFIC)
+        assertEquals(AppPage.SCIENTIFIC, vm.state.value.page)
+        assertEquals(Mode.SCIENTIFIC, vm.state.value.mode)
+        assertFalse(vm.state.value.showHistory)
+
+        vm.toggleHistory()
+        vm.selectPage(AppPage.BASIC)
+        assertEquals(AppPage.BASIC, vm.state.value.page)
+        assertEquals(Mode.STANDARD, vm.state.value.mode)
+        assertFalse(vm.state.value.showHistory)
+
+        vm.selectPage(AppPage.CONVERTER)
+        vm.openSettings()
+        vm.closeSettings()
+        assertEquals(AppPage.CONVERTER, vm.state.value.page)
+        assertNull(vm.state.value.converterPage)
+    }
 }
