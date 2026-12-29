@@ -100,13 +100,11 @@ class CalculatorViewModelTest {
         assertEquals(ErrorCode.DIV_ZERO, vm.state.value.error)
         assertEquals(1, vm.state.value.errorTick)
 
-        // 切换角度、开关大写金额都不应再次触发错误震动。
+        // 切换角度不应再次触发错误震动。
         vm.press("ANGLE")
         assertEquals(Angle.RAD, vm.state.value.angle)
         assertEquals(1, vm.state.value.errorTick)
         assertEquals(ErrorCode.DIV_ZERO, vm.state.value.error)
-        vm.toggleRmb()
-        assertEquals(1, vm.state.value.errorTick)
 
         // 退格清除错误并删除一个字符。
         vm.press("⌫")
@@ -132,15 +130,13 @@ class CalculatorViewModelTest {
     }
 
     @Test
-    fun `rmb uppercase text follows current preview`() {
+    fun `recent history shelf toggles`() {
         val vm = createVm()
-        vm.press("1")
-        vm.press("0")
-        vm.press("0")
-        vm.toggleRmb()
-        assertEquals("壹佰元整", vm.state.value.rmbText)
-        vm.toggleRmb()
-        assertNull(vm.state.value.rmbText)
+        assertTrue(vm.state.value.recentHistoryExpanded)
+        vm.toggleRecentHistory()
+        assertFalse(vm.state.value.recentHistoryExpanded)
+        vm.toggleRecentHistory()
+        assertTrue(vm.state.value.recentHistoryExpanded)
     }
 
     @Test

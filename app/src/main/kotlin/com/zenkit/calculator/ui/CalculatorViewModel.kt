@@ -23,7 +23,6 @@ import com.zenkit.calculator.domain.HistoryRecord
 import com.zenkit.calculator.domain.Mode
 import com.zenkit.calculator.domain.MortgageCalculator
 import com.zenkit.calculator.domain.RefreshOutcome
-import com.zenkit.calculator.domain.RmbAmountFormatter
 import com.zenkit.calculator.domain.VoiceText
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -77,8 +76,8 @@ data class CalculatorUiState(
     val angle: Angle = Angle.DEG,
     val history: List<HistoryRecord> = emptyList(),
     val showHistory: Boolean = false,
-    val showRmb: Boolean = false,
-    val rmbText: String? = null,
+    /** 显示区上方是否展开最近几条历史（顶栏左侧圆按钮控制）。 */
+    val recentHistoryExpanded: Boolean = true,
     // 顶部页面与科学键盘
     val page: AppPage = AppPage.BASIC,
     val inv: Boolean = false,
@@ -192,7 +191,7 @@ class CalculatorViewModel(
                 scope.launch { store.add(record) }
             }
         }
-        // 只有真正发起求值（按 =）才触发错误摇晃，切换角度 / 大写等不应重复震动。
+        // 只有真正发起求值（按 =）才触发错误摇晃，切换角度等操作不应重复震动。
         pushState(errorAttempt = key == "=")
         if (_state.value.voiceEnabled) {
             speakKey(key)
@@ -259,9 +258,8 @@ class CalculatorViewModel(
         _state.update { it.copy(showHistory = !it.showHistory) }
     }
 
-    fun toggleRmb() {
-        _state.update { it.copy(showRmb = !it.showRmb) }
-        pushState()
+    fun toggleRecentHistory() {
+        _state.update { it.copy(recentHistoryExpanded = !it.recentHistoryExpanded) }
     }
 
     fun clearHistory() {
@@ -304,7 +302,6 @@ class CalculatorViewModel(
         } else {
             session.expression
         }
-        val rmb = if (_state.value.showRmb) computeRmb() else null
         _state.update {
             it.copy(
                 expressionLine = exprLine,
@@ -315,21 +312,9 @@ class CalculatorViewModel(
                 errorTick = if (errorAttempt && session.error != null) it.errorTick + 1 else it.errorTick,
                 mode = session.mode,
                 angle = session.angle,
-                rmbText = rmb,
                 inv = it.inv,
             )
         }
-    }
-
-    private fun computeRmb(): String? {
-        if (session.error != null) return null
-        val text = if (session.evaluated && session.lastResult != null) {
-            session.lastResult
-        } else {
-            session.preview.ifEmpty { null }
-        }
-        val number = text?.toDoubleOrNull() ?: return null
-        return RmbAmountFormatter.format(number)
     }
 
     // ---- 换算：页面导航 ----

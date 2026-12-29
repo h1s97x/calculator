@@ -192,69 +192,16 @@ fun CalculatorScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (state.mode == Mode.SCIENTIFIC) {
+        if (state.mode == Mode.SCIENTIFIC) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 ActionChip(
                     label = "角度 ${angleLabel(state.angle)}",
                     active = true,
                     onClick = { viewModel.press("ANGLE") },
                 )
-            }
-            Spacer(Modifier.weight(1f))
-            ActionChip(
-                label = "大写",
-                active = state.showRmb,
-                onClick = { viewModel.toggleRmb() },
-            )
-            ActionChip(
-                label = if (state.showHistory) "键盘" else "历史",
-                active = state.showHistory,
-                onClick = { viewModel.toggleHistory() },
-            )
-        }
-
-        AnimatedVisibility(
-            visible = state.showRmb,
-            enter = expandVertically(tween(220)) + fadeIn(tween(200)),
-            exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
-        ) {
-            CalcCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 10.dp),
-                shape = RoundedCornerShape(18.dp),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "大写金额",
-                        fontSize = 12.sp,
-                        color = c.mutedText,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    AnimatedContent(
-                        targetState = state.rmbText ?: "—",
-                        transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(100)) },
-                        modifier = Modifier.weight(1f),
-                        contentAlignment = Alignment.CenterStart,
-                        label = "rmbText",
-                    ) { text ->
-                        Text(
-                            text = text,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = c.digitContent,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            style = TextStyle(fontFeatureSettings = "tnum"),
-                        )
-                    }
-                }
             }
         }
 
@@ -330,6 +277,39 @@ private fun ActionChip(
 }
 
 @Composable
+private fun RecentHistoryLines(
+    history: List<HistoryRecord>,
+    visible: Boolean,
+) {
+    val c = LocalCalcColors.current
+    val recent = history.take(2)
+    AnimatedVisibility(
+        visible = visible && recent.isNotEmpty(),
+        enter = fadeIn(tween(180)) + expandVertically(tween(200)),
+        exit = fadeOut(tween(120)) + shrinkVertically(tween(160)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 2.dp),
+            horizontalAlignment = Alignment.End,
+        ) {
+            recent.forEach { record ->
+                Text(
+                    text = "${record.expression}=${record.value}",
+                    color = c.mutedText.copy(alpha = 0.85f),
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DisplayCard(state: CalculatorUiState) {
     val c = LocalCalcColors.current
     val haptics = rememberHaptics()
@@ -360,6 +340,10 @@ private fun DisplayCard(state: CalculatorUiState) {
         shape = RoundedCornerShape(28.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     ) {
+        RecentHistoryLines(
+            history = state.history,
+            visible = state.recentHistoryExpanded,
+        )
         ExpressionLine(text = state.expressionLine)
         Spacer(Modifier.height(2.dp))
         Box(
