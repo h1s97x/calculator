@@ -10,6 +10,8 @@ data class ConversionUnit(
     val symbol: String,
     val toBase: (Double) -> Double,
     val fromBase: (Double) -> Double,
+    /** 线性单位的换算系数（1 单位 = factor × 基准单位）；温度等仿射单位为 null。 */
+    val linearFactor: Double? = null,
 )
 
 data class ConversionCategory(
@@ -26,7 +28,14 @@ data class ConversionCategory(
         if (!value.isFinite()) return null
         val from = unit(fromId) ?: return null
         val to = unit(toId) ?: return null
-        val result = to.fromBase(from.toBase(value))
+        val fromFactor = from.linearFactor
+        val toFactor = to.linearFactor
+        val result = if (fromFactor != null && toFactor != null) {
+            // 线性单位直接用系数比换算，避免极大输入在中间换算时先溢出。
+            value * (fromFactor / toFactor)
+        } else {
+            to.fromBase(from.toBase(value))
+        }
         return if (result.isFinite()) result else null
     }
 }
@@ -39,6 +48,7 @@ object ConversionTables {
         symbol = symbol,
         toBase = { it * factor },
         fromBase = { it / factor },
+        linearFactor = factor,
     )
 
     val LENGTH = ConversionCategory(

@@ -185,4 +185,16 @@ class ConversionTablesTest {
         assertNull(ConversionTables.TEMPERATURE.convert("c", "f", 1e308))
         assertNull(ConversionTables.TEMPERATURE.convert("c", "f", Double.NaN))
     }
+
+    @Test
+    fun linearOverflowOnlyFailsWhenResultOverflows() {
+        val c = ConversionTables.LENGTH
+        val huge = c.convert("km", "mi", 1e308)
+        assertNotNull(huge)
+        assertTrue(huge.isFinite())
+        val expected = 1e308 * (1000.0 / 1609.344)
+        assertTrue(abs(huge - expected) <= 1e-9 * expected, "期望 ≈$expected，实际 $huge")
+        assertNull(c.convert("mi", "mm", 1e308))
+        assertNull(c.convert("m", "cm", Double.MAX_VALUE))
+    }
 }
