@@ -9,6 +9,8 @@ object BaseConverter {
 
     val BASES: List<Int> = listOf(10, 2, 8, 16)
 
+    private const val STRICT_DIGITS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
     sealed interface Result {
         data object Empty : Result
         data class Ok(val values: Map<Int, String>) : Result
@@ -29,6 +31,7 @@ object BaseConverter {
             else -> "输入不合法：含有 ${baseName(fromBase)} 进制不支持的字符"
         }
         val normalized = text.uppercase()
+        if (!isStrictNumber(normalized, fromBase)) return Result.Err(allowed)
         val n = try {
             BigInteger(normalized, fromBase)
         } catch (e: NumberFormatException) {
@@ -39,6 +42,18 @@ object BaseConverter {
             values[base] = format(n, base)
         }
         return Result.Ok(values)
+    }
+
+    /**
+     * 仅接受「可选单个负号 + 至少一位该进制允许的 ASCII 数字」：
+     * 拒绝前导加号、全角符号与其它 Unicode 数字（`BigInteger` 本身会宽容接受它们，与输入提示不符）。
+     */
+    private fun isStrictNumber(normalized: String, base: Int): Boolean {
+        if (base !in 2..36) return false
+        val body = if (normalized.startsWith('-')) normalized.substring(1) else normalized
+        if (body.isEmpty()) return false
+        val valid = STRICT_DIGITS.substring(0, base)
+        return body.all { it in valid }
     }
 
     fun format(value: BigInteger, base: Int): String = value.toString(base).uppercase()

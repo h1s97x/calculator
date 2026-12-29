@@ -125,6 +125,30 @@ class BaseConverterTest {
     }
 
     @Test
+    fun rejectsLeadingPlusAndNonAsciiDigits() {
+        for (base in BaseConverter.BASES) {
+            assertTrue(
+                BaseConverter.convert("+10", base) is BaseConverter.Result.Err,
+                "base=$base 不应接受前导加号",
+            )
+        }
+        assertEquals("输入不合法：十进制只能输入 0-9 和负号", err("+10", 10))
+        assertTrue(BaseConverter.convert("＋10", 10) is BaseConverter.Result.Err)
+        assertTrue(BaseConverter.convert("－10", 10) is BaseConverter.Result.Err)
+        assertTrue(BaseConverter.convert("１２", 10) is BaseConverter.Result.Err)
+        assertTrue(BaseConverter.convert("١٢", 10) is BaseConverter.Result.Err)
+    }
+
+    @Test
+    fun negativeLowercaseHex() {
+        val v = ok("-ff", 16)
+        assertEquals("-255", v[10])
+        assertEquals("-11111111", v[2])
+        assertEquals("-377", v[8])
+        assertEquals("-FF", v[16])
+    }
+
+    @Test
     fun formatAndBaseNames() {
         assertEquals("-FF", BaseConverter.format(BigInteger.valueOf(-255), 16))
         assertEquals("377", BaseConverter.format(BigInteger.valueOf(255), 8))
