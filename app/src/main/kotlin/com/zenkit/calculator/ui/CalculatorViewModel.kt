@@ -400,7 +400,7 @@ class CalculatorViewModel(
     private fun recomputeUnitFrom(st: CalculatorUiState): CalculatorUiState {
         val category = ConversionTables.byId(st.unitCategoryId) ?: return st
         val text = st.unitFromText.trim()
-        if (text.isEmpty()) return st.copy(unitToText = "", unitError = null)
+        if (text.isEmpty() || text.isIncompleteNumber()) return st.copy(unitToText = "", unitError = null)
         val value = text.toDoubleOrNull()
         if (value == null || !value.isFinite()) return st.copy(unitToText = "", unitError = "请输入有效数字")
         val converted = category.convert(st.unitFromId, st.unitToId, value)
@@ -411,13 +411,17 @@ class CalculatorViewModel(
     private fun recomputeUnitTo(st: CalculatorUiState): CalculatorUiState {
         val category = ConversionTables.byId(st.unitCategoryId) ?: return st
         val text = st.unitToText.trim()
-        if (text.isEmpty()) return st.copy(unitFromText = "", unitError = null)
+        if (text.isEmpty() || text.isIncompleteNumber()) return st.copy(unitFromText = "", unitError = null)
         val value = text.toDoubleOrNull()
         if (value == null || !value.isFinite()) return st.copy(unitFromText = "", unitError = "请输入有效数字")
         val converted = category.convert(st.unitToId, st.unitFromId, value)
             ?: return st.copy(unitFromText = "", unitError = "无法换算该数值")
         return st.copy(unitFromText = ConversionFormatter.format(converted), unitError = null)
     }
+
+    /** 输入到一半的数字（如负号、单独的小数点）：不报错，静默等待用户继续输入。 */
+    private fun String.isIncompleteNumber(): Boolean =
+        this == "-" || this == "+" || this == "." || this == "-." || this == "+."
 
     // ---- 进制换算 ----
 
