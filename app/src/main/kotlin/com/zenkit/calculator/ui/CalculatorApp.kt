@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
@@ -45,6 +46,8 @@ import com.zenkit.calculator.ui.theme.LocalCalcColors
 fun CalculatorApp(viewModel: CalculatorViewModel) {
     val state by viewModel.state.collectAsState()
     val c = LocalCalcColors.current
+    // 提升到页面层：进入换算详情再返回时保留列表的滚动位置。
+    val converterListScroll = rememberScrollState()
 
     // 只注册一个返回处理器，按显示层级从高到低依次关闭：设置 > 换算详情 > 历史面板。
     val backAction = backActionFor(state.page, state.converterPage, state.showHistory)
@@ -102,7 +105,11 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
                             .fillMaxWidth()
                             .weight(1f),
                     ) {
-                        ConverterScreen(state = state, viewModel = viewModel)
+                        ConverterScreen(
+                            state = state,
+                            viewModel = viewModel,
+                            listScroll = converterListScroll,
+                        )
                     }
                 }
                 AppPage.SETTINGS -> SettingsScreen(state = state, viewModel = viewModel)

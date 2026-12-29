@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -95,6 +96,7 @@ fun ConverterScreen(
     state: CalculatorUiState,
     viewModel: CalculatorViewModel,
     modifier: Modifier = Modifier,
+    listScroll: ScrollState = rememberScrollState(),
 ) {
     AnimatedContent(
         targetState = state.converterPage,
@@ -113,7 +115,7 @@ fun ConverterScreen(
         label = "converterPageTransition",
     ) { page ->
         if (page == null) {
-            ConverterList(onOpen = { viewModel.openConverterPage(it) })
+            ConverterList(onOpen = { viewModel.openConverterPage(it) }, scrollState = listScroll)
         } else {
             ConverterDetail(page = page, state = state, viewModel = viewModel)
         }
@@ -121,12 +123,15 @@ fun ConverterScreen(
 }
 
 @Composable
-private fun ConverterList(onOpen: (ConverterPage) -> Unit) {
+private fun ConverterList(
+    onOpen: (ConverterPage) -> Unit,
+    scrollState: ScrollState,
+) {
     val c = LocalCalcColors.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(horizontal = 16.dp)
             .padding(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
