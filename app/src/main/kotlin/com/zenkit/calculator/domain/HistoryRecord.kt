@@ -10,6 +10,8 @@ data class HistoryRecord(
     val mode: Mode,
     val angle: Angle,
     val timestamp: Long,
+    /** 数据库自增主键；内存构造（回放、测试等）时默认为 0。 */
+    val id: Long = 0L,
 )
 
 object HistoryRules {

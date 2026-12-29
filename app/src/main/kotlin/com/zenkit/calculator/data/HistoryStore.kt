@@ -34,6 +34,9 @@ interface HistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: HistoryEntity)
 
+    @Query("DELETE FROM history WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
     @Query("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY timestamp DESC, id DESC LIMIT ${HistoryRules.LIMIT})")
     suspend fun trimToLimit()
 
@@ -68,6 +71,9 @@ interface HistoryStore {
 
     suspend fun add(record: HistoryRecord)
 
+    /** 删除单条记录：按 [HistoryRecord.id] 匹配，id 为 0 时忽略。 */
+    suspend fun remove(record: HistoryRecord)
+
     suspend fun clear()
 }
 
@@ -78,10 +84,11 @@ internal fun HistoryEntity.toDomainOrNull(): HistoryRecord? {
     if (expr.isEmpty() || text.isEmpty() || timestamp <= 0L) return null
     val m = HistoryRules.normalizeMode(mode) ?: return null
     val a = HistoryRules.normalizeAngle(angle) ?: return null
-    return HistoryRecord(expr, text, m, a, timestamp)
+    return HistoryRecord(expr, text, m, a, timestamp, id)
 }
 
 internal fun HistoryRecord.toEntity(): HistoryEntity = HistoryEntity(
+    id = id,
     expression = expression,
     value = value,
     mode = HistoryRules.modeKey(mode),
@@ -100,6 +107,10 @@ class RoomHistoryStore(private val dao: HistoryDao) : HistoryStore {
         dao.trimToLimit()
     }
 
+    override suspend fun remove(record: HistoryRecord) {
+        if (record.id != 0L) dao.deleteById(record.id)
+    }
+
     override suspend fun clear() {
         dao.clear()
     }
@@ -108,12 +119,20 @@ class RoomHistoryStore(private val dao: HistoryDao) : HistoryStore {
 /** 测试用内存实现。 */
 class InMemoryHistoryStore : HistoryStore {
     private val state = MutableStateFlow<List<HistoryRecord>>(emptyList())
+    private var nextId = 0L
     override val history: Flow<List<HistoryRecord>> = state
 
     val snapshot: List<HistoryRecord> get() = state.value
 
     override suspend fun add(record: HistoryRecord) {
-        state.value = HistoryRules.insertTrimmed(state.value, record)
+        val id = if (record.id != 0L) record.id else ++nextId
+        if (id > nextId) nextId = id
+        state.value = HistoryRules.insertTrimmed(state.value, record.copy(id = id))
+    }
+
+    override suspend fun remove(record: HistoryRecord) {
+        if (record.id == 0L) return
+        state.value = state.value.filterNot { it.id == record.id }
     }
 
     override suspend fun clear() {

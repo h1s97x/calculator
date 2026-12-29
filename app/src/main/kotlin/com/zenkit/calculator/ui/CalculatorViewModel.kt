@@ -268,6 +268,10 @@ class CalculatorViewModel(
         scope.launch { store.clear() }
     }
 
+    fun deleteHistory(record: HistoryRecord) {
+        scope.launch { store.remove(record) }
+    }
+
     fun replay(record: HistoryRecord) {
         session.replay(record)
         pushState(errorAttempt = true)

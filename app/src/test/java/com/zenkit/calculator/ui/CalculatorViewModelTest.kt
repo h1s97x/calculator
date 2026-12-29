@@ -657,4 +657,40 @@ class CalculatorViewModelTest {
         vm.onFxFromTextChange("abc")
         assertEquals(before, speech.spoken.size)
     }
+
+    // ---- 历史记录单条删除 ----
+
+    @Test
+    fun `delete history removes only the selected record`() {
+        val store = InMemoryHistoryStore()
+        val vm = createVm(store = store)
+        vm.press("1")
+        vm.press("+")
+        vm.press("2")
+        vm.press("=")
+        vm.press("3")
+        vm.press("×")
+        vm.press("4")
+        vm.press("=")
+
+        val history = vm.state.value.history
+        assertEquals(listOf("3×4", "1+2"), history.map { it.expression })
+        assertTrue(history.all { it.id > 0L })
+        assertEquals(2, history.map { it.id }.toSet().size)
+
+        val removed = history.first()
+        vm.deleteHistory(removed)
+        assertEquals(listOf("1+2"), vm.state.value.history.map { it.expression })
+        assertEquals(1, store.snapshot.size)
+        assertEquals("1+2", store.snapshot.first().expression)
+        assertEquals(history.last().id, store.snapshot.first().id)
+
+        // 重复删除不存在的记录不影响其余记录
+        vm.deleteHistory(removed)
+        assertEquals(1, store.snapshot.size)
+
+        // 清空仍可用
+        vm.clearHistory()
+        assertTrue(vm.state.value.history.isEmpty())
+    }
 }

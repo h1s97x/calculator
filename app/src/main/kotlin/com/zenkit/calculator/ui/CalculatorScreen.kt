@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -276,6 +277,7 @@ fun CalculatorScreen(
                     HistoryPanel(
                         history = state.history,
                         onReplay = { viewModel.replay(it) },
+                        onDelete = { viewModel.deleteHistory(it) },
                         onClear = { viewModel.clearHistory() },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -630,6 +632,7 @@ private fun keyAccessibilityLabel(key: CalcKey): String = when (key.press) {
 private fun HistoryPanel(
     history: List<HistoryRecord>,
     onReplay: (HistoryRecord) -> Unit,
+    onDelete: (HistoryRecord) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -656,7 +659,7 @@ private fun HistoryPanel(
                         color = c.digitContent,
                     )
                     Text(
-                        text = if (history.isEmpty()) "算完后会自动保存在这里" else "点按任意一条可回填继续计算",
+                        text = if (history.isEmpty()) "算完后会自动保存在这里" else "点按可回填，右侧按钮可单条删除",
                         fontSize = 12.sp,
                         color = c.mutedText,
                         modifier = Modifier.padding(top = 2.dp),
@@ -726,11 +729,12 @@ private fun HistoryPanel(
                 ) {
                     itemsIndexed(
                         items = history,
-                        key = { index, record -> "${record.timestamp}-${record.expression}-$index" },
+                        key = { index, record -> if (record.id != 0L) "id-${record.id}" else "row-$index" },
                     ) { _, record ->
                         HistoryRow(
                             record = record,
                             onClick = { onReplay(record) },
+                            onDelete = { onDelete(record) },
                             modifier = Modifier.animateItem(),
                         )
                     }
@@ -787,46 +791,79 @@ private fun HistoryPanel(
 private fun HistoryRow(
     record: HistoryRecord,
     onClick: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val c = LocalCalcColors.current
-    PressableSurface(
-        onClick = onClick,
+    Row(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = c.cardAlt,
-        pressedColor = c.divider,
-        pressedScale = 0.985f,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.End,
+        PressableSurface(
+            onClick = onClick,
+            modifier = Modifier.weight(1f),
+            shape = RoundedCornerShape(16.dp),
+            color = c.cardAlt,
+            pressedColor = c.divider,
+            pressedScale = 0.985f,
+            onClickLabel = "回填这条记录",
         ) {
-            Text(
-                text = "${record.expression} =",
-                color = c.mutedText,
-                fontSize = 13.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-            )
-            Text(
-                text = record.value,
-                color = c.digitContent,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-            )
-            Text(
-                text = "${historyMeta(record)}  ·  ${formatTime(record.timestamp)}",
-                color = c.faintText,
-                fontSize = 11.sp,
-                modifier = Modifier.padding(top = 2.dp),
-            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.End,
+            ) {
+                Text(
+                    text = "${record.expression} =",
+                    color = c.mutedText,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+                Text(
+                    text = record.value,
+                    color = c.digitContent,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFeatureSettings = "tnum"),
+                )
+                Text(
+                    text = "${historyMeta(record)}  ·  ${formatTime(record.timestamp)}",
+                    color = c.faintText,
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        PressableSurface(
+            onClick = onDelete,
+            modifier = Modifier
+                .size(40.dp)
+                .semantics {
+                    contentDescription = "删除记录 ${record.expression} 等于 ${record.value}"
+                },
+            shape = CircleShape,
+            color = c.cardAlt,
+            pressedColor = c.divider,
+            pressedScale = 0.9f,
+            onClickLabel = "删除这条记录",
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "删",
+                    color = c.mutedText,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
         }
     }
 }
