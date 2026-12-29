@@ -61,7 +61,9 @@ class AndroidSpeechAnnouncer(context: Context) : SpeechAnnouncer, TextToSpeech.O
     override val status: StateFlow<SpeechStatus> = _status.asStateFlow()
 
     init {
-        tts = TextToSpeech(appContext, this)
+        // 构造函数抛异常时按引擎缺失处理，避免状态停留在初始化中导致按键静默无反馈。
+        tts = runCatching { TextToSpeech(appContext, this) }.getOrNull()
+        if (tts == null) _status.value = SpeechStatus.ENGINE_MISSING
     }
 
     override fun onInit(status: Int) {
