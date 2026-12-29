@@ -176,6 +176,16 @@ class CalculatorViewModel(
                 pushState()
                 return
             }
+            "RAD" -> {
+                session.changeAngle(Angle.RAD)
+                pushState()
+                return
+            }
+            "DEG" -> {
+                session.changeAngle(Angle.DEG)
+                pushState()
+                return
+            }
         }
 
         val wrapsResult = key in FUNCTION_KEYS && session.evaluated && session.error == null && session.lastResult != null

@@ -11,6 +11,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -57,8 +59,10 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.ErrorCode
@@ -85,8 +89,8 @@ private data class CalcKey(
 private val STANDARD_ROWS: List<List<CalcKey>> = listOf(
     listOf(
         CalcKey("AC", "AC", KeyKind.UTIL),
-        CalcKey("⌫", "⌫", KeyKind.UTIL),
         CalcKey("%", "%", KeyKind.OP),
+        CalcKey("⌫", "⌫", KeyKind.UTIL),
         CalcKey("÷", "÷", KeyKind.OP),
     ),
     listOf(
@@ -102,8 +106,9 @@ private val STANDARD_ROWS: List<List<CalcKey>> = listOf(
         CalcKey("+", "+", KeyKind.OP),
     ),
     listOf(
-        CalcKey("0"), CalcKey("."),
-        CalcKey("π", "π", KeyKind.FUNC),
+        CalcKey("00"),
+        CalcKey("0"),
+        CalcKey("."),
         CalcKey("=", "=", KeyKind.EQUAL),
     ),
 )
@@ -114,51 +119,28 @@ private fun sciKey(id: String, inv: Boolean, kind: KeyKind = KeyKind.FUNC): Calc
 }
 
 /**
- * 科学模式 5 列 × 7 行布局：
- * sin cos tan log ln / ( ) inv rad-deg ! / π e √ x² ^ / AC 7 8 9 ÷ /
- * ⌫ 4 5 6 × / % 1 2 3 − / 00 0 . + =
+ * 统一键位网格（5 列 × 7 行）：右侧 4 列、下方 5 行与基础键盘完全一致，
+ * 科学模式只是在左侧多 1 列、上方多 2 行：
+ * sin cos tan rad deg / log ln ( ) inv / ! AC % ⌫ ÷ / ^ 7 8 9 × /
+ * √ 4 5 6 − / π 1 2 3 + / e 00 0 . =
  */
-private fun scientificRows(inv: Boolean, angle: Angle): List<List<CalcKey>> = listOf(
+private fun scientificGrid(inv: Boolean, angle: Angle): List<List<CalcKey>> = listOf(
     listOf(
         sciKey("sin", inv), sciKey("cos", inv), sciKey("tan", inv),
-        sciKey("log", inv), sciKey("ln", inv),
+        CalcKey("rad", "RAD", KeyKind.UTIL, highlighted = angle == Angle.RAD),
+        CalcKey("deg", "DEG", KeyKind.UTIL, highlighted = angle == Angle.DEG),
     ),
     listOf(
+        sciKey("log", inv), sciKey("ln", inv),
         CalcKey("(", "(", KeyKind.FUNC),
         CalcKey(")", ")", KeyKind.FUNC),
         CalcKey("inv", "inv", KeyKind.UTIL, highlighted = inv),
-        CalcKey(angleLabel(angle), "ANGLE", KeyKind.UTIL),
-        CalcKey("!", "!", KeyKind.OP),
     ),
-    listOf(
-        CalcKey("π", "π", KeyKind.FUNC),
-        CalcKey("e", "e", KeyKind.FUNC),
-        sciKey("sqrt", inv),
-        sciKey("sqr", inv),
-        CalcKey("^", "^", KeyKind.OP),
-    ),
-    listOf(
-        CalcKey("AC", "AC", KeyKind.UTIL),
-        CalcKey("7"), CalcKey("8"), CalcKey("9"),
-        CalcKey("÷", "÷", KeyKind.OP),
-    ),
-    listOf(
-        CalcKey("⌫", "⌫", KeyKind.UTIL),
-        CalcKey("4"), CalcKey("5"), CalcKey("6"),
-        CalcKey("×", "×", KeyKind.OP),
-    ),
-    listOf(
-        CalcKey("%", "%", KeyKind.OP),
-        CalcKey("1"), CalcKey("2"), CalcKey("3"),
-        CalcKey("−", "-", KeyKind.OP),
-    ),
-    listOf(
-        CalcKey("00"),
-        CalcKey("0"),
-        CalcKey("."),
-        CalcKey("+", "+", KeyKind.OP),
-        CalcKey("=", "=", KeyKind.EQUAL),
-    ),
+    listOf(CalcKey("!", "!", KeyKind.OP)) + STANDARD_ROWS[0],
+    listOf(CalcKey("^", "^", KeyKind.OP)) + STANDARD_ROWS[1],
+    listOf(sciKey("sqrt", inv)) + STANDARD_ROWS[2],
+    listOf(CalcKey("π", "π", KeyKind.FUNC)) + STANDARD_ROWS[3],
+    listOf(CalcKey("e", "e", KeyKind.FUNC)) + STANDARD_ROWS[4],
 )
 
 fun errorMessage(code: ErrorCode?): String = when (code) {
@@ -168,12 +150,6 @@ fun errorMessage(code: ErrorCode?): String = when (code) {
     ErrorCode.UNKNOWN -> "未知函数或符号"
     ErrorCode.EMPTY -> "请输入表达式"
     null -> ""
-}
-
-private fun angleLabel(angle: Angle): String = when (angle) {
-    Angle.DEG -> "DEG"
-    Angle.RAD -> "RAD"
-    Angle.GRAD -> "GRAD"
 }
 
 @Composable
@@ -191,19 +167,6 @@ fun CalculatorScreen(
         DisplayCard(state = state)
 
         Spacer(Modifier.height(10.dp))
-
-        if (state.mode == Mode.SCIENTIFIC) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                ActionChip(
-                    label = "角度 ${angleLabel(state.angle)}",
-                    active = true,
-                    onClick = { viewModel.press("ANGLE") },
-                )
-            }
-        }
 
         Box(
             modifier = Modifier
@@ -237,42 +200,6 @@ fun CalculatorScreen(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun ActionChip(
-    label: String,
-    active: Boolean,
-    onClick: () -> Unit,
-) {
-    val c = LocalCalcColors.current
-    val bg by androidx.compose.animation.animateColorAsState(
-        targetValue = if (active) c.accentSoft else c.card,
-        animationSpec = tween(180),
-        label = "chipBg",
-    )
-    val fg by androidx.compose.animation.animateColorAsState(
-        targetValue = if (active) c.onAccentSoft else c.mutedText,
-        animationSpec = tween(180),
-        label = "chipFg",
-    )
-    PressableSurface(
-        onClick = onClick,
-        shape = RoundedCornerShape(999.dp),
-        color = bg,
-        pressedColor = if (active) c.accentSoft else c.cardAlt,
-        pressedScale = 0.94f,
-        selected = active,
-    ) {
-        Text(
-            text = label,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            color = fg,
-            fontSize = 13.sp,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-        )
     }
 }
 
@@ -439,68 +366,74 @@ private fun KeypadArea(
     onKey: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    AnimatedContent(
-        targetState = state.mode,
-        transitionSpec = {
-            (fadeIn(tween(220)) + scaleIn(tween(260), initialScale = 0.96f)) togetherWith
-                (fadeOut(tween(140)) + scaleOut(tween(180), targetScale = 0.98f))
-        },
-        modifier = modifier,
-        label = "keypadMode",
-    ) { mode ->
-        if (mode == Mode.SCIENTIFIC) {
-            KeyGrid(
-                rows = scientificRows(state.inv, state.angle),
-                columns = 5,
-                compact = true,
-                onKey = { onKey(it.press) },
-            )
-        } else {
-            KeyGrid(
-                rows = STANDARD_ROWS,
-                columns = 4,
-                compact = false,
-                onKey = { onKey(it.press) },
-            )
-        }
+    // 0 = 基础态（仅内部 4×5 键，居中放大），1 = 科学态（5×7 全量键）。
+    val progress = remember { Animatable(if (state.mode == Mode.SCIENTIFIC) 1f else 0f) }
+    LaunchedEffect(state.mode) {
+        progress.animateTo(
+            targetValue = if (state.mode == Mode.SCIENTIFIC) 1f else 0f,
+            animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        )
     }
-}
-
-@Composable
-private fun KeyGrid(
-    rows: List<List<CalcKey>>,
-    columns: Int,
-    compact: Boolean,
-    onKey: (CalcKey) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val hGap = if (compact) 9.dp else 12.dp
-    val vGap = if (compact) 9.dp else 12.dp
-    val maxKey = if (compact) 76.dp else 92.dp
+    val grid = scientificGrid(state.inv, state.angle)
+    val compact = state.mode == Mode.SCIENTIFIC
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.TopStart,
     ) {
-        val byWidth = (maxWidth - hGap * (columns - 1).toFloat()) / columns.toFloat()
-        val byHeight = (maxHeight - vGap * (rows.size - 1).toFloat()) / rows.size.toFloat()
-        val keySize = minOf(byWidth, byHeight, maxKey).coerceAtLeast(40.dp)
-        Column(
-            modifier = Modifier
-                .width(keySize * columns.toFloat() + hGap * (columns - 1).toFloat())
-                .height(keySize * rows.size.toFloat() + vGap * (rows.size - 1).toFloat()),
-            verticalArrangement = Arrangement.spacedBy(vGap),
-        ) {
-            rows.forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(keySize),
-                    horizontalArrangement = Arrangement.spacedBy(hGap),
-                ) {
-                    row.forEach { key ->
+        val gapStd = 12.dp
+        val gapSci = 9.dp
+        val keyStd = minOf(
+            (maxWidth - gapStd * 3) / 4f,
+            (maxHeight - gapStd * 4) / 5f,
+            92.dp,
+        ).coerceAtLeast(36.dp)
+        val keySci = minOf(
+            (maxWidth - gapSci * 4) / 5f,
+            (maxHeight - gapSci * 6) / 7f,
+            76.dp,
+        ).coerceAtLeast(30.dp)
+        val x0Std = (maxWidth - (keyStd * 4 + gapStd * 3)) / 2f
+        val y0Std = (maxHeight - (keyStd * 5 + gapStd * 4)) / 2f
+        val x0Sci = (maxWidth - (keySci * 5 + gapSci * 4)) / 2f
+        val y0Sci = (maxHeight - (keySci * 7 + gapSci * 6)) / 2f
+        val p = progress.value
+        grid.forEachIndexed { rowIndex, row ->
+            row.forEachIndexed { colIndex, key ->
+                // 内部 4×5（列 1..4、行 2..6）在两态下都存在；外圈（左列 + 顶两行）仅科学态出现。
+                val inner = rowIndex >= 2 && colIndex >= 1
+                if (inner || p > 0.001f) {
+                    val sciCenterX = x0Sci + (keySci + gapSci) * colIndex + keySci / 2f
+                    val sciCenterY = y0Sci + (keySci + gapSci) * rowIndex + keySci / 2f
+                    val centerX: Dp
+                    val centerY: Dp
+                    val keySize: Dp
+                    val alpha: Float
+                    if (inner) {
+                        val stdCenterX = x0Std + (keyStd + gapStd) * (colIndex - 1) + keyStd / 2f
+                        val stdCenterY = y0Std + (keyStd + gapStd) * (rowIndex - 2) + keyStd / 2f
+                        centerX = lerp(stdCenterX, sciCenterX, p)
+                        centerY = lerp(stdCenterY, sciCenterY, p)
+                        keySize = lerp(keyStd, keySci, p)
+                        alpha = 1f
+                    } else {
+                        centerX = sciCenterX
+                        centerY = sciCenterY
+                        keySize = keySci * (0.6f + 0.4f * p)
+                        alpha = ((p - 0.15f) / 0.85f).coerceIn(0f, 1f)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset(x = centerX - keySize / 2f, y = centerY - keySize / 2f)
+                            .size(keySize)
+                            .graphicsLayer { this.alpha = alpha },
+                    ) {
                         KeyButton(
                             key = key,
                             compact = compact,
-                            onClick = { onKey(key) },
-                            modifier = Modifier.size(keySize),
+                            onClick = {
+                                if (inner || p > 0.55f) onKey(key.press)
+                            },
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }
@@ -605,6 +538,8 @@ private fun keyAccessibilityLabel(key: CalcKey): String = when (key.press) {
     "AC" -> "清空"
     "⌫" -> "删除最后一个字符，长按连续删除"
     "=" -> "等于"
+    "RAD" -> "弧度"
+    "DEG" -> "角度"
     "+" -> "加"
     "-" -> "减"
     "×" -> "乘"

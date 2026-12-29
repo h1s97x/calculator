@@ -130,6 +130,15 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun `rad and deg keys set angle directly`() {
+        val vm = createVm()
+        vm.press("RAD")
+        assertEquals(Angle.RAD, vm.state.value.angle)
+        vm.press("DEG")
+        assertEquals(Angle.DEG, vm.state.value.angle)
+    }
+
+    @Test
     fun `recent history shelf toggles`() {
         val vm = createVm()
         assertTrue(vm.state.value.recentHistoryExpanded)

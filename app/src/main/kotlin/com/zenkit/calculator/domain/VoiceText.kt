@@ -25,6 +25,8 @@ object VoiceText {
         "e" to "自然常数",
         "." to "点",
         "00" to "零零",
+        "RAD" to "弧度",
+        "DEG" to "角度",
         "AC" to "清空",
         "⌫" to "退格",
         "Backspace" to "退格",
