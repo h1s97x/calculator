@@ -6,6 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.calculator.data.AndroidSpeechAnnouncer
 import com.zenkit.calculator.data.CalculatorDatabase
 import com.zenkit.calculator.data.OpenErApiExchangeRateFetcher
@@ -21,14 +24,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val store = RoomHistoryStore(CalculatorDatabase.getInstance(applicationContext).historyDao())
-        val settingsStore = SharedPreferencesSettingsStore(applicationContext)
-        val rateFetcher = OpenErApiExchangeRateFetcher()
-        val speech = AndroidSpeechAnnouncer(applicationContext)
-        viewModel = ViewModelProvider(
-            this,
-            CalculatorViewModel.factory(store, settingsStore, rateFetcher, speech),
-        )[CalculatorViewModel::class.java]
+        // 依赖在 ViewModel 真正创建时才构建：配置变更（深色模式 / 字体 / 语言）重建 Activity 时
+        // ViewModel 会存活复用，避免再次创建 AndroidSpeechAnnouncer 导致 TTS 服务连接泄漏。
+        val factory = viewModelFactory {
+            initializer {
+                val appContext = applicationContext
+                CalculatorViewModel(
+                    store = RoomHistoryStore(CalculatorDatabase.getInstance(appContext).historyDao()),
+                    settingsStore = SharedPreferencesSettingsStore(appContext),
+                    rateFetcher = OpenErApiExchangeRateFetcher(),
+                    speech = AndroidSpeechAnnouncer(appContext),
+                    savedStateHandle = createSavedStateHandle(),
+                )
+            }
+        }
+        viewModel = ViewModelProvider(this, factory)[CalculatorViewModel::class.java]
         setContent {
             CalculatorTheme(darkTheme = isSystemInDarkTheme()) {
                 CalculatorApp(viewModel)
