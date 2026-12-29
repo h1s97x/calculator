@@ -35,6 +35,20 @@ import kotlinx.coroutines.withContext
 
 enum class AppPage { BASIC, SCIENTIFIC, CONVERTER, SETTINGS }
 
+/** 系统返回键的动作，按优先级从高到低排列。 */
+enum class BackAction { CLOSE_SETTINGS, CLOSE_CONVERTER_DETAIL, CLOSE_HISTORY }
+
+/**
+ * 决定系统返回键当前应执行的动作：设置页 > 换算详情页 > 历史面板。
+ * 例如从汇率详情页进入设置后按返回，应先关闭设置并回到汇率详情，而不是误关详情页。
+ */
+fun backActionFor(page: AppPage, converterPage: ConverterPage?, showHistory: Boolean): BackAction? = when {
+    page == AppPage.SETTINGS -> BackAction.CLOSE_SETTINGS
+    page == AppPage.CONVERTER && converterPage != null -> BackAction.CLOSE_CONVERTER_DETAIL
+    showHistory -> BackAction.CLOSE_HISTORY
+    else -> null
+}
+
 enum class ConverterPage(val title: String, val categoryId: String?) {
     EXCHANGE("汇率", null),
     MORTGAGE("房贷", null),

@@ -46,14 +46,15 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
     val state by viewModel.state.collectAsState()
     val c = LocalCalcColors.current
 
-    BackHandler(enabled = state.page != AppPage.SETTINGS && state.showHistory) {
-        viewModel.toggleHistory()
-    }
-    BackHandler(enabled = state.page == AppPage.SETTINGS) {
-        viewModel.closeSettings()
-    }
-    BackHandler(enabled = state.page == AppPage.CONVERTER && state.converterPage != null) {
-        viewModel.closeConverterPage()
+    // 只注册一个返回处理器，按显示层级从高到低依次关闭：设置 > 换算详情 > 历史面板。
+    val backAction = backActionFor(state.page, state.converterPage, state.showHistory)
+    BackHandler(enabled = backAction != null) {
+        when (backAction) {
+            BackAction.CLOSE_SETTINGS -> viewModel.closeSettings()
+            BackAction.CLOSE_CONVERTER_DETAIL -> viewModel.closeConverterPage()
+            BackAction.CLOSE_HISTORY -> viewModel.toggleHistory()
+            null -> Unit
+        }
     }
 
     Scaffold(
