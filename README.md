@@ -1,38 +1,55 @@
-# ZenKit Calculator (Android)
+# 计算器
 
-Android 原生计算器（Kotlin + Jetpack Compose），ZenKit 系列应用之一。
+一个原生 Android 计算器（Kotlin + Jetpack Compose），中文界面，可完全离线使用。
 
-> 旧 Web 版（React / Vite / PWA）完整代码、设计语言与语义规范保留在 `legacy` 分支，
-> 可用 `git show legacy:<path>` 查看（如 `legacy:spec/semantics.md`、`legacy:fixtures/golden-cases.json`）。
+## 主要功能
 
-## 当前功能（MVP）
+- 基础与科学计算：实时预览、求值后续算、长按连续退格、错误提示与退格清错。科学键盘支持 sin / cos / tan 及反函数、ln / log、√、xʸ、括号、π、e、mod，角度制支持 DEG / RAD / GRAD。
+- 人民币大写金额：顶栏「大写」开关，把当前结果转换为中文大写金额。
+- 历史记录：保存表达式、结果、模式与角度，点击可回填；最多保留 200 条，清空需要二次确认。
+- 换算：
+  - 汇率：内置离线汇率表，支持双向换算、币种选择与互换、手动修改汇率，以及手动在线刷新（刷新失败时回退到本地缓存）
+  - 房贷：等额本息、等额本金
+  - 进制：二进制 / 八进制 / 十进制 / 十六进制联动转换
+  - 单位：长度、面积、体积、重量、温度、速度、压强、功率 8 类
+- 语音播报：设置页可开关，使用系统文字转语音朗读按键、结果与错误，不需要联网。
+- 深浅色主题跟随系统；按压缩放与触感反馈；适配无障碍语义（角色、选中态、实时播报）。
 
-- 标准 + 科学两种模式（科学：sin / cos / tan / asin / acos / atan / ln / log / √ / xʸ / ( ) / π / e / mod，角度制 DEG / RAD / GRAD）
-- 纯 Kotlin 计算内核（调度场 + RPN）：后缀 `%` 除以 100、隐式乘法、`e` 双重身份、错误码、15 位有效数字格式化
-- 实时预览、求值后续算、退格、模式/角度切换
-- Room 历史记录（上限 200，记录表达式 / 结果 / 模式 / 角度 / 时间，回填恢复模式与角度）
-- 界面默认中文；人民币大写金额转换（顶栏「大写」开关）
-- 主题：ZenKit DS v1（暖灰橙，跟随系统深色），来自 `zenkit-common`
+## 系统要求
 
-## 技术栈
+- Android 8.0（API 26）及以上
+- 仅支持竖屏
 
-Kotlin 2.4.21 · Jetpack Compose / Material3 · AGP 9.4.1 · Gradle 9.8.2 · Room 2.8.5（KSP）· minSdk 26 / compileSdk 36 · JVM 17
+## 安装与构建
 
-## 构建与测试
+- 直接安装：使用构建好的 debug APK，安装包位于 `app/build/outputs/apk/debug/app-debug.apk`。
+- 从源码构建：需要 JDK 17 与 Android SDK 36。
 
 ```bash
-# 共享库 zenkit-common 本地联调（未发布到仓库时通过 includeBuild 引用）
-./gradlew :app:testDebugUnitTest -PzenkitCommonPath=F:/code/h1s97x/zenkit-common
-./gradlew :app:assembleDebug     -PzenkitCommonPath=F:/code/h1s97x/zenkit-common
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
 ```
 
-## 目录
+项目依赖共享库 `com.zenkit:common`。如果本地有 zenkit-common 源码，可加 `-PzenkitCommonPath=<zenkit-common 目录>` 以源码方式一起构建。
 
-```text
-app/src/main/kotlin/com/zenkit/calculator/
-  domain/   纯 Kotlin 内核：引擎、格式化、会话状态机、历史规则、大写金额
-  data/     Room 实体 / DAO / 数据库 / 历史存储抽象
-  ui/       ViewModel 与 Compose 界面（标准 + 科学键盘、历史面板、大写金额）
-  MainActivity.kt / CalculatorApplication.kt
-app/src/test/java/com/zenkit/calculator/domain/  移植自 legacy 黄金用例的单元测试
-```
+## 权限与隐私
+
+- 联网权限（INTERNET）：仅在用户主动点击「刷新汇率」时请求 `open.er-api.com` 获取汇率。除此之外应用不发起任何网络请求，默认完全离线可用。
+- 历史记录、设置项与汇率缓存只保存在本机（Room 数据库与 SharedPreferences），不会上传。
+- 语音播报使用系统 TextToSpeech，不联网。
+- 应用允许系统备份（`allowBackup`），历史记录与设置可能随系统备份或换机迁移。
+
+## 许可证
+
+本仓库目前没有附带独立的开源许可证文件，在作者补充许可证之前默认保留所有权利。如需复用其中的代码，请先与作者联系。
+
+## 致谢
+
+界面风格沿用 ZenKit Design System（v1）；使用了 Jetpack Compose、Room 等 Android 官方库。
+
+## 已知限制
+
+- 仅支持竖屏，没有横屏或平板专用布局。
+- 汇率默认使用内置离线汇率表，不会自动刷新，需要手动点击刷新。
+- 历史记录只能整体清空，不能删除或编辑单条记录。
+- 语音播报只覆盖计算器按键与结果，不朗读换算页。
