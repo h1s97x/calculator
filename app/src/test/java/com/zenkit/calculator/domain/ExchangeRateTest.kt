@@ -217,7 +217,7 @@ class ExchangeRateTest {
                 "GBP" to Double.NaN,
                 "JPY" to Double.POSITIVE_INFINITY,
                 "HKD" to 9e307,
-            )
+            ),
         )
         assertNull(custom.convert(1.0, "CNY", "USD"))
         assertNull(custom.convert(1.0, "CNY", "EUR"))

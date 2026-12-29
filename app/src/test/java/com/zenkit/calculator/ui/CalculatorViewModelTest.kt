@@ -298,7 +298,6 @@ class CalculatorViewModelTest {
         assertEquals(spokenBefore, speech.spoken.size)
     }
 
-
     @Test
     fun `voice enable is blocked with download prompt while tts engine is missing`() {
         val settings = InMemorySettingsStore()

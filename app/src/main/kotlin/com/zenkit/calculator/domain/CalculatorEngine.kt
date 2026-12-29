@@ -332,7 +332,7 @@ object CalculatorEngine {
                                     "neg" -> -a
                                     "pct" -> a / 100.0
                                     else -> a
-                                }
+                                },
                             )
                         }
                         continue

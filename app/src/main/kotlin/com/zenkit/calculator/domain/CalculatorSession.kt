@@ -134,7 +134,7 @@ class CalculatorSession(
                         mode = mode,
                         angle = angle,
                         timestamp = clock(),
-                    )
+                    ),
                 )
             }
         }
