@@ -1459,4 +1459,86 @@ class CalculatorViewModelTest {
         assertEquals("sin(30)", restored.state.value.expression)
         assertFalse(restored.state.value.evaluated)
     }
+
+    // ---- 科学记忆与 Ans ----
+
+    @Test
+    fun `ans and memory keys update state and survive saved state restore`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        vm.selectPage(AppPage.SCIENTIFIC)
+        for (key in listOf("2", "+", "3", "=")) vm.press(key)
+        assertEquals(5.0, vm.state.value.ans)
+
+        vm.press("M+")
+        assertEquals(5.0, vm.state.value.memory)
+        vm.press("M+")
+        assertEquals(10.0, vm.state.value.memory)
+        vm.press("M-")
+        assertEquals(5.0, vm.state.value.memory)
+
+        // MR 把记忆值插入当前位置；求值后按 MR 应开始新表达式。
+        vm.press("MR")
+        assertEquals("5", vm.state.value.expression)
+        assertFalse(vm.state.value.evaluated)
+        vm.press("+")
+        vm.press("2")
+        vm.press("=")
+        assertEquals("7", vm.state.value.display)
+        assertEquals(7.0, vm.state.value.ans)
+
+        // Ans 引用上一次结果。
+        vm.press("ans")
+        assertEquals("ans", vm.state.value.expression)
+        vm.press("×")
+        vm.press("ans")
+        vm.press("=")
+        assertEquals("49", vm.state.value.display)
+        assertEquals(49.0, vm.state.value.ans)
+
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        assertEquals(49.0, restored.state.value.ans)
+        assertEquals(5.0, restored.state.value.memory)
+        restored.press("MC")
+        assertNull(restored.state.value.memory)
+        // 记忆为空时按 MR 不改变表达式。
+        restored.press("7")
+        restored.press("MR")
+        assertEquals("7", restored.state.value.expression)
+    }
+
+    @Test
+    fun `memory and ans keys speak when voice is enabled`() {
+        val speech = RecordingSpeech()
+        val vm = createVm(speech = speech)
+        vm.selectPage(AppPage.SCIENTIFIC)
+        vm.setVoiceEnabled(true)
+        speech.spoken.clear()
+
+        for (key in listOf("4", "=")) vm.press(key)
+        vm.press("M+")
+        assertEquals("记忆加", speech.spoken.last())
+        vm.press("MR")
+        assertEquals("读取记忆", speech.spoken.last())
+        vm.press("M-")
+        assertEquals("记忆减", speech.spoken.last())
+        vm.press("MC")
+        assertEquals("清除记忆", speech.spoken.last())
+        vm.press("ans")
+        assertEquals("上次结果", speech.spoken.last())
+    }
+
+    @Test
+    fun `malformed saved ans and memory values are ignored`() {
+        val handle = SavedStateHandle(
+            mapOf(
+                CalculatorViewModel.KEY_SESSION_EXPRESSION to "",
+                CalculatorViewModel.KEY_SESSION_ANS to "NaN",
+                CalculatorViewModel.KEY_SESSION_MEMORY to "Infinity",
+            ),
+        )
+        val vm = createVm(savedStateHandle = handle)
+        assertNull(vm.state.value.ans)
+        assertNull(vm.state.value.memory)
+    }
 }

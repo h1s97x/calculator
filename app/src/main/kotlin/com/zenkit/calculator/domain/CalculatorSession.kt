@@ -19,6 +19,15 @@ class CalculatorSession(
         private set
     var lastExpr: String? = null
         private set
+
+    /** 上一次成功求值的原始数值，供表达式中的 ans 引用。 */
+    var ans: Double? = null
+        private set
+
+    /** 记忆寄存器（M+ / M- / MR / MC）。 */
+    var memory: Double? = null
+        private set
+
     private var repeatOp: String? = null
     private var repeatOperand: String? = null
 
@@ -36,6 +45,8 @@ class CalculatorSession(
         val angle: Angle,
         val repeatOp: String? = null,
         val repeatOperand: String? = null,
+        val ans: Double? = null,
+        val memory: Double? = null,
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -48,6 +59,8 @@ class CalculatorSession(
         angle = angle,
         repeatOp = repeatOp,
         repeatOperand = repeatOperand,
+        ans = ans,
+        memory = memory,
     )
 
     fun restore(snapshot: Snapshot) {
@@ -62,13 +75,15 @@ class CalculatorSession(
         repeatOperand = snapshot.repeatOperand.takeIf { evaluated && lastResult != null && repeatOp != null }
         mode = snapshot.mode
         angle = snapshot.angle
+        ans = snapshot.ans?.takeIf { it.isFinite() }
+        memory = snapshot.memory?.takeIf { it.isFinite() }
     }
 
     /** 实时预览：不写历史、不设置完成态。 */
     val preview: String
         get() {
             if (expression.isEmpty() || error != null) return ""
-            val r = CalculatorEngine.evaluate(expression, angle)
+            val r = CalculatorEngine.evaluate(expression, angle, ans)
             return if (r is EvalResult.Ok) CalculatorFormatter.format(r.value) else ""
         }
 
@@ -142,9 +157,10 @@ class CalculatorSession(
     }
 
     private fun evaluateCurrent(expr: String) {
-        when (val r = CalculatorEngine.evaluate(expr, angle)) {
+        when (val r = CalculatorEngine.evaluate(expr, angle, ans)) {
             is EvalResult.Err -> fail(r.code)
             is EvalResult.Ok -> {
+                ans = r.value
                 val v = CalculatorFormatter.format(r.value)
                 // §4：求值后表达式区保留「完整表达式 =」，不被结果替换。
                 lastExpr = expr
@@ -270,8 +286,9 @@ class CalculatorSession(
         expression = record.expression
         evaluated = false
         error = null
-        val r = CalculatorEngine.evaluate(record.expression, record.angle)
+        val r = CalculatorEngine.evaluate(record.expression, record.angle, ans)
         if (r is EvalResult.Ok) {
+            ans = r.value
             lastResult = CalculatorFormatter.format(r.value)
             lastExpr = record.expression
             evaluated = true
@@ -285,6 +302,36 @@ class CalculatorSession(
             repeatOperand = null
             error = (r as EvalResult.Err).code
         }
+    }
+
+    /** 记忆加：把当前显示数值累加到记忆寄存器；空表达式或错误态忽略。 */
+    fun memoryAdd() {
+        val v = currentNumericValue() ?: return
+        val next = (memory ?: 0.0) + v
+        if (next.isFinite()) memory = next
+    }
+
+    /** 记忆减：从记忆寄存器减去当前显示数值；空表达式或错误态忽略。 */
+    fun memorySubtract() {
+        val v = currentNumericValue() ?: return
+        val next = (memory ?: 0.0) - v
+        if (next.isFinite()) memory = next
+    }
+
+    fun memoryClear() {
+        memory = null
+    }
+
+    /** 记忆读取文本：按当前规则格式化后的记忆值，未存过返回 null。 */
+    val memoryText: String?
+        get() = memory?.let { CalculatorFormatter.format(it) }
+
+    private fun currentNumericValue(): Double? {
+        if (error != null) return null
+        if (evaluated && lastResult != null) return lastResult!!.toDoubleOrNull()
+        if (expression.isEmpty()) return null
+        val r = CalculatorEngine.evaluate(expression, angle, ans)
+        return if (r is EvalResult.Ok) r.value else null
     }
 
     /** 回填一条历史记录为可继续编辑的表达式：恢复模式与角度，但不求值、不写历史。 */

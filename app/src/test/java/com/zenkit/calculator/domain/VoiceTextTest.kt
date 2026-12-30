@@ -57,6 +57,11 @@ class VoiceTextTest {
             "RAD" to "弧度",
             "DEG" to "角度",
             "inv" to "反函数",
+            "ans" to "上次结果",
+            "M+" to "记忆加",
+            "M-" to "记忆减",
+            "MR" to "读取记忆",
+            "MC" to "清除记忆",
         )
         for ((key, speech) in expected) {
             assertEquals(speech, VoiceText.keySpeech(key), "按键 $key")

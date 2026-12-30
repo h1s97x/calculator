@@ -505,4 +505,71 @@ class CalculatorSessionTest {
         assertEquals("1.5", s.preview)
         assertTrue(!s.evaluated)
     }
+
+    @Test
+    fun `ans tracks last successful result and survives failure clear and snapshot`() {
+        val s = sessionWith(listOf("2", "+", "3", "="))
+        assertEquals(5.0, s.ans)
+        s.press("AC")
+        assertEquals(5.0, s.ans)
+        s.press("5")
+        s.press("÷")
+        s.press("0")
+        s.press("=")
+        assertEquals(ErrorCode.DIV_ZERO, s.error)
+        assertEquals(5.0, s.ans)
+
+        s.press("AC")
+        for (key in listOf("ans", "+", "1", "=")) s.press(key)
+        assertEquals("6", s.value)
+        assertEquals(6.0, s.ans)
+
+        val restored = CalculatorSession()
+        restored.restore(s.snapshot())
+        assertEquals(6.0, restored.ans)
+        restored.press("ans")
+        restored.press("=")
+        assertEquals("6", restored.value)
+    }
+
+    @Test
+    fun `memory add subtract recall and clear use current value`() {
+        val s = sessionWith(listOf("2", "+", "3"))
+        s.memoryAdd()
+        assertEquals(5.0, s.memory)
+        // 未求值时使用当前预览值累加。
+        s.press("AC")
+        for (key in listOf("1", "0", "=")) s.press(key)
+        s.memoryAdd()
+        assertEquals(15.0, s.memory)
+
+        s.memorySubtract()
+        assertEquals(5.0, s.memory)
+        assertEquals("5", s.memoryText)
+
+        val restored = CalculatorSession()
+        restored.restore(s.snapshot())
+        assertEquals(5.0, restored.memory)
+
+        restored.memoryClear()
+        assertNull(restored.memory)
+        assertNull(restored.memoryText)
+        // 空表达式不会写入记忆。
+        restored.clearAll()
+        restored.memoryAdd()
+        assertNull(restored.memory)
+    }
+
+    @Test
+    fun `memory ignores error state and keeps previous value on overflow`() {
+        val s = sessionWith(listOf("5", "÷", "0", "="))
+        s.memoryAdd()
+        assertNull(s.memory)
+
+        val big = sessionWith(listOf("1", "e", "3", "0", "8", "="))
+        big.memoryAdd()
+        assertEquals(big.ans, big.memory)
+        big.memoryAdd()
+        assertEquals(big.ans, big.memory)
+    }
 }

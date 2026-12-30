@@ -45,6 +45,11 @@ object VoiceText {
         "sqr(" to "平方",
         "abs(" to "绝对值",
         "mod(" to "取余",
+        "ans" to "上次结果",
+        "M+" to "记忆加",
+        "M-" to "记忆减",
+        "MR" to "读取记忆",
+        "MC" to "清除记忆",
     )
 
     fun keySpeech(key: String): String? {

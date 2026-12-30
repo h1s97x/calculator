@@ -69,7 +69,7 @@ object CalculatorEngine {
         .replace("√", "sqrt")
         .replace("π", "pi")
 
-    private fun tokenize(raw: String): Any /* List<Token> | ErrorCode */ {
+    private fun tokenize(raw: String, ans: Double?): Any /* List<Token> | ErrorCode */ {
         val s = normalize(raw)
         if (s.isEmpty()) return ErrorCode.EMPTY
 
@@ -103,6 +103,7 @@ object CalculatorEngine {
                 when {
                     word == "pi" -> out.add(Token.Const(Math.PI))
                     word == "e" -> out.add(Token.Const(Math.E))
+                    word == "ans" -> out.add(Token.Const(ans ?: return ErrorCode.UNKNOWN))
                     word in FUNCTIONS -> out.add(Token.Func(word))
                     else -> return ErrorCode.UNKNOWN
                 }
@@ -370,8 +371,8 @@ object CalculatorEngine {
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun evaluate(input: String, angle: Angle = Angle.DEG): EvalResult {
-        val tokens = tokenize(input)
+    fun evaluate(input: String, angle: Angle = Angle.DEG, ans: Double? = null): EvalResult {
+        val tokens = tokenize(input, ans)
         if (tokens is ErrorCode) return EvalResult.Err(tokens)
         val rpn = toRpn(insertImplicitMultiplication(tokens as List<Token>))
         if (rpn is ErrorCode) return EvalResult.Err(rpn)

@@ -80,6 +80,10 @@ data class CalculatorUiState(
     val errorTick: Int = 0,
     val mode: Mode = Mode.STANDARD,
     val angle: Angle = Angle.DEG,
+    /** 上次成功求值的结果（科学页 Ans 键与记忆栏显示用）。 */
+    val ans: Double? = null,
+    /** 记忆寄存器当前值；null 表示未存过记忆。 */
+    val memory: Double? = null,
     val history: List<HistoryRecord> = emptyList(),
     /** 历史搜索关键字，实时过滤 [visibleHistory]。 */
     val historyQuery: String = "",
@@ -218,6 +222,12 @@ class CalculatorViewModel(
                         ?.takeIf { it.isNotEmpty() },
                     repeatOperand = savedStateHandle.get<String>(KEY_SESSION_REPEAT_OPERAND)
                         ?.takeIf { it.isNotEmpty() },
+                    ans = savedStateHandle.get<String>(KEY_SESSION_ANS)
+                        ?.toDoubleOrNull()
+                        ?.takeIf { it.isFinite() },
+                    memory = savedStateHandle.get<String>(KEY_SESSION_MEMORY)
+                        ?.toDoubleOrNull()
+                        ?.takeIf { it.isFinite() },
                 ),
             )
         }
@@ -319,6 +329,8 @@ class CalculatorViewModel(
         savedStateHandle[KEY_SESSION_LAST_EXPR] = session.lastExpr.orEmpty()
         savedStateHandle[KEY_SESSION_REPEAT_OP] = session.snapshot().repeatOp.orEmpty()
         savedStateHandle[KEY_SESSION_REPEAT_OPERAND] = session.snapshot().repeatOperand.orEmpty()
+        savedStateHandle[KEY_SESSION_ANS] = session.ans?.toString().orEmpty()
+        savedStateHandle[KEY_SESSION_MEMORY] = session.memory?.toString().orEmpty()
         savedStateHandle[KEY_SESSION_MODE] = session.mode.name
         savedStateHandle[KEY_SESSION_ANGLE] = session.angle.name
         savedStateHandle[KEY_PAGE] = st.page.name
@@ -373,6 +385,33 @@ class CalculatorViewModel(
                 session.changeAngle(Angle.DEG)
                 pushState()
                 speakControlKey("DEG")
+                return
+            }
+            "MC" -> {
+                session.memoryClear()
+                pushState()
+                speakControlKey("MC")
+                return
+            }
+            "M+" -> {
+                session.memoryAdd()
+                pushState()
+                speakControlKey("M+")
+                return
+            }
+            "M-" -> {
+                session.memorySubtract()
+                pushState()
+                speakControlKey("M-")
+                return
+            }
+            "MR" -> {
+                val text = session.memoryText
+                if (text != null) {
+                    session.press(text)
+                    pushState()
+                    speakControlKey("MR")
+                }
                 return
             }
         }
@@ -569,6 +608,8 @@ class CalculatorViewModel(
                 errorTick = if (errorAttempt && session.error != null) it.errorTick + 1 else it.errorTick,
                 mode = session.mode,
                 angle = session.angle,
+                ans = session.ans,
+                memory = session.memory,
                 inv = it.inv,
             )
         }
@@ -980,6 +1021,8 @@ class CalculatorViewModel(
         internal const val KEY_SESSION_LAST_EXPR = "session_last_expr"
         internal const val KEY_SESSION_REPEAT_OP = "session_repeat_op"
         internal const val KEY_SESSION_REPEAT_OPERAND = "session_repeat_operand"
+        internal const val KEY_SESSION_ANS = "session_ans"
+        internal const val KEY_SESSION_MEMORY = "session_memory"
         internal const val KEY_SESSION_MODE = "session_mode"
         internal const val KEY_SESSION_ANGLE = "session_angle"
         internal const val KEY_PAGE = "page"

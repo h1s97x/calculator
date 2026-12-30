@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.zenkit.calculator.domain.Angle
+import com.zenkit.calculator.domain.CalculatorFormatter
 import com.zenkit.calculator.domain.ErrorCode
 import com.zenkit.calculator.domain.HistoryRecord
 import com.zenkit.calculator.domain.Mode
@@ -168,7 +169,7 @@ fun CalculatorScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        DisplayCard(state = state)
+        DisplayCard(state = state, onKey = { viewModel.press(it) })
 
         Spacer(Modifier.height(10.dp))
 
@@ -211,6 +212,99 @@ fun CalculatorScreen(
     }
 }
 
+/** 科学模式记忆栏：不增加键盘行数，把 Ans / 记忆键放在显示卡顶部。 */
+@Composable
+private fun MemoryBar(
+    ans: Double?,
+    memory: Double?,
+    onKey: (String) -> Unit,
+) {
+    val c = LocalCalcColors.current
+    val hasMemory = memory != null
+    val memoryLabel = memory?.let { CalculatorFormatter.format(it) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MemoryPill(
+            label = "Ans",
+            description = if (ans != null) "上次结果 ${CalculatorFormatter.format(ans)}" else "暂无上次结果",
+            highlighted = ans != null,
+            enabled = ans != null,
+            onClick = { onKey("ans") },
+            modifier = Modifier.weight(1f),
+        )
+        MemoryPill(
+            label = "MC",
+            description = "清除记忆",
+            highlighted = false,
+            enabled = hasMemory,
+            onClick = { onKey("MC") },
+            modifier = Modifier.weight(1f),
+        )
+        MemoryPill(
+            label = "MR",
+            description = if (memoryLabel != null) "读取记忆 $memoryLabel" else "记忆为空",
+            highlighted = hasMemory,
+            enabled = hasMemory,
+            onClick = { onKey("MR") },
+            modifier = Modifier.weight(1f),
+        )
+        MemoryPill(
+            label = "M+",
+            description = "当前数值累加到记忆",
+            highlighted = false,
+            enabled = true,
+            onClick = { onKey("M+") },
+            modifier = Modifier.weight(1f),
+        )
+        MemoryPill(
+            label = "M-",
+            description = "从记忆减去当前数值",
+            highlighted = false,
+            enabled = true,
+            onClick = { onKey("M-") },
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun MemoryPill(
+    label: String,
+    description: String,
+    highlighted: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = LocalCalcColors.current
+    PressableSurface(
+        onClick = onClick,
+        modifier = modifier.height(28.dp),
+        shape = RoundedCornerShape(999.dp),
+        color = if (highlighted) c.accentSoft else c.cardAlt,
+        pressedColor = if (highlighted) c.operatorKeyPressed else c.divider,
+        pressedScale = 0.95f,
+        enabled = enabled,
+        onClickLabel = description,
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(
+                text = label,
+                color = if (highlighted) c.onAccentSoft else c.mutedText,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
 @Composable
 private fun RecentHistoryLines(
     history: List<HistoryRecord>,
@@ -245,7 +339,10 @@ private fun RecentHistoryLines(
 }
 
 @Composable
-private fun DisplayCard(state: CalculatorUiState) {
+private fun DisplayCard(
+    state: CalculatorUiState,
+    onKey: (String) -> Unit,
+) {
     val c = LocalCalcColors.current
     val haptics = rememberHaptics()
     val shake = remember { Animatable(0f) }
@@ -275,6 +372,13 @@ private fun DisplayCard(state: CalculatorUiState) {
         shape = RoundedCornerShape(28.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
     ) {
+        if (state.mode == Mode.SCIENTIFIC) {
+            MemoryBar(
+                ans = state.ans,
+                memory = state.memory,
+                onKey = onKey,
+            )
+        }
         // 刚求值的结果已在下方表达式与结果区展示，最近历史里跳过这一条，避免重复。
         val recentHistory = if (state.evaluated && state.error == null) {
             val latest = state.history.firstOrNull()

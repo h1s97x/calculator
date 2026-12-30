@@ -151,4 +151,22 @@ class ScientificExtraTest {
         assertEquals("无法计算", VoiceText.errorSpeech())
         assertEquals("语音播报已开启", VoiceText.voiceEnabledSpeech())
     }
+
+    @Test
+    fun ansTokenUsesProvidedValueWithImplicitMultiplication() {
+        fun value(input: String, ans: Double?): String {
+            val r = CalculatorEngine.evaluate(input, Angle.DEG, ans)
+            assertTrue(r is EvalResult.Ok, "期望 $input 成功，实际 $r")
+            return CalculatorFormatter.format(r.value)
+        }
+        assertEquals("5", value("ans+1", 4.0))
+        assertEquals("6", value("2ans", 3.0))
+        assertEquals("6", value("ans2", 3.0))
+        assertEquals("6", value("ans+2ans", 2.0))
+        assertEquals("0.5", value("sin(ans)", 30.0))
+        assertEquals("120", value("100+ans%", 20.0))
+        val missing = CalculatorEngine.evaluate("ans+1")
+        assertTrue(missing is EvalResult.Err)
+        assertEquals(ErrorCode.UNKNOWN, missing.code)
+    }
 }
