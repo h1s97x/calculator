@@ -74,6 +74,8 @@ data class CalculatorUiState(
     val expressionLine: String = "",
     val display: String = "0",
     val expression: String = "",
+    /** 表达式编辑光标位置（仅未求值时有效）。 */
+    val cursor: Int = 0,
     val evaluated: Boolean = false,
     val error: ErrorCode? = null,
     /** 每次出现错误都自增，用于触发错误摇晃动画（重复报同一错误也能触发）。 */
@@ -228,6 +230,8 @@ class CalculatorViewModel(
                     memory = savedStateHandle.get<String>(KEY_SESSION_MEMORY)
                         ?.toDoubleOrNull()
                         ?.takeIf { it.isFinite() },
+                    cursor = savedStateHandle.get<Int>(KEY_SESSION_CURSOR)
+                        ?: savedStateHandle.get<String>(KEY_SESSION_EXPRESSION).orEmpty().length,
                 ),
             )
         }
@@ -331,6 +335,7 @@ class CalculatorViewModel(
         savedStateHandle[KEY_SESSION_REPEAT_OPERAND] = session.snapshot().repeatOperand.orEmpty()
         savedStateHandle[KEY_SESSION_ANS] = session.ans?.toString().orEmpty()
         savedStateHandle[KEY_SESSION_MEMORY] = session.memory?.toString().orEmpty()
+        savedStateHandle[KEY_SESSION_CURSOR] = session.cursor
         savedStateHandle[KEY_SESSION_MODE] = session.mode.name
         savedStateHandle[KEY_SESSION_ANGLE] = session.angle.name
         savedStateHandle[KEY_PAGE] = st.page.name
@@ -434,6 +439,12 @@ class CalculatorViewModel(
         if (_state.value.voiceEnabled) {
             speakKey(key)
         }
+    }
+
+    /** 点击表达式行把光标移动到指定位置。 */
+    fun moveCursor(position: Int) {
+        session.moveCursor(position)
+        pushState()
     }
 
     /** 控制类按键（角度 / 反函数）的即时播报，不参与长按退格节流。 */
@@ -603,6 +614,7 @@ class CalculatorViewModel(
                 expressionLine = exprLine,
                 display = session.value,
                 expression = session.expression,
+                cursor = session.cursor,
                 evaluated = session.evaluated,
                 error = session.error,
                 errorTick = if (errorAttempt && session.error != null) it.errorTick + 1 else it.errorTick,
@@ -1023,6 +1035,7 @@ class CalculatorViewModel(
         internal const val KEY_SESSION_REPEAT_OPERAND = "session_repeat_operand"
         internal const val KEY_SESSION_ANS = "session_ans"
         internal const val KEY_SESSION_MEMORY = "session_memory"
+        internal const val KEY_SESSION_CURSOR = "session_cursor"
         internal const val KEY_SESSION_MODE = "session_mode"
         internal const val KEY_SESSION_ANGLE = "session_angle"
         internal const val KEY_PAGE = "page"

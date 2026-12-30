@@ -572,4 +572,84 @@ class CalculatorSessionTest {
         big.memoryAdd()
         assertEquals(big.ans, big.memory)
     }
+
+    @Test
+    fun `insertAt and deleteAt edit middle and remove whole function fragment`() {
+        val s = CalculatorSession()
+        s.insertAt(0, "123")
+        assertEquals("123", s.expression)
+        assertEquals(3, s.cursor)
+        s.insertAt(1, "9")
+        assertEquals("1923", s.expression)
+        assertEquals(2, s.cursor)
+
+        s.deleteAt(2)
+        assertEquals("123", s.expression)
+        assertEquals(1, s.cursor)
+
+        s.insertAt(3, "sin(")
+        assertEquals("123sin(", s.expression)
+        s.deleteAt(7)
+        assertEquals("123", s.expression)
+        assertEquals(3, s.cursor)
+
+        // 位置越界会被夹回表达式范围；位置 0 删除无效果。
+        s.deleteAt(-5)
+        assertEquals("123", s.expression)
+        assertEquals(0, s.cursor)
+        s.insertAt(99, "4")
+        assertEquals("1234", s.expression)
+        assertEquals(4, s.cursor)
+    }
+
+    @Test
+    fun `press and backspace edit at moved cursor`() {
+        val s = sessionWith(listOf("1", "2", "3"))
+        s.moveCursor(1)
+        s.press("+")
+        assertEquals("1+23", s.expression)
+        assertEquals(2, s.cursor)
+        s.press("4")
+        assertEquals("1+423", s.expression)
+        assertEquals(3, s.cursor)
+        assertEquals("424", s.preview)
+
+        s.press("⌫")
+        assertEquals("1+23", s.expression)
+        assertEquals(2, s.cursor)
+        s.moveCursor(0)
+        s.press("⌫")
+        assertEquals("1+23", s.expression)
+        assertEquals(0, s.cursor)
+    }
+
+    @Test
+    fun `backspace before function fragment deletes fragment at cursor`() {
+        val s = sessionWith(listOf("2", "+", "sin(", "3", ")"))
+        assertEquals("2+sin(3)", s.expression)
+        s.moveCursor(6)
+        s.press("⌫")
+        assertEquals("2+3)", s.expression)
+        assertEquals(2, s.cursor)
+    }
+
+    @Test
+    fun `snapshot keeps cursor and clamps invalid restored position`() {
+        val s = sessionWith(listOf("1", "2", "3"))
+        s.moveCursor(1)
+        val restored = CalculatorSession()
+        restored.restore(s.snapshot())
+        assertEquals(1, restored.cursor)
+        restored.press("+")
+        assertEquals("1+23", restored.expression)
+        assertEquals(2, restored.cursor)
+
+        val outOfRange = CalculatorSession()
+        outOfRange.restore(s.snapshot().copy(cursor = 99))
+        assertEquals(3, outOfRange.cursor)
+
+        val negative = CalculatorSession()
+        negative.restore(s.snapshot().copy(cursor = -5))
+        assertEquals(0, negative.cursor)
+    }
 }

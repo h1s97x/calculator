@@ -11,6 +11,11 @@ class CalculatorSession(
 ) {
     var expression: String = ""
         private set
+
+    /** 当前编辑光标位置（0..expression.length），按键默认在光标处插入。 */
+    var cursor: Int = 0
+        private set
+
     var evaluated: Boolean = false
         private set
     var error: ErrorCode? = null
@@ -47,6 +52,7 @@ class CalculatorSession(
         val repeatOperand: String? = null,
         val ans: Double? = null,
         val memory: Double? = null,
+        val cursor: Int = expression.length,
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -61,10 +67,12 @@ class CalculatorSession(
         repeatOperand = repeatOperand,
         ans = ans,
         memory = memory,
+        cursor = cursor,
     )
 
     fun restore(snapshot: Snapshot) {
         expression = snapshot.expression
+        cursor = snapshot.cursor.coerceIn(0, expression.length)
         error = snapshot.error
         lastResult = snapshot.lastResult
         // 缺少结果文本的完成态不可信，退回预览态。
@@ -113,6 +121,7 @@ class CalculatorSession(
 
         if (error != null) {
             expression = ""
+            cursor = 0
             error = null
             evaluated = false
             lastResult = null
@@ -125,11 +134,13 @@ class CalculatorSession(
             if (key in OPERATORS) {
                 // §4：求值后运算符基于结果续算。
                 expression = lastResult ?: expression
+                cursor = expression.length
                 evaluated = false
             } else {
                 // 求值后的非运算符按键（数字、常数、括号、函数片段等）开始新表达式，
                 // 避免把旧表达式拼在末尾导致显示与内部表达式错位。
                 expression = ""
+                cursor = 0
                 evaluated = false
                 lastResult = null
                 lastExpr = null
@@ -137,7 +148,35 @@ class CalculatorSession(
                 repeatOperand = null
             }
         }
-        expression += key
+        insertAt(cursor, key)
+    }
+
+    /** 把光标移动到指定位置（超出范围时夹到表达式两端）。 */
+    fun moveCursor(position: Int) {
+        cursor = position.coerceIn(0, expression.length)
+    }
+
+    /** 在指定位置插入文本，并把光标移到插入内容之后。 */
+    fun insertAt(position: Int, text: String) {
+        val pos = position.coerceIn(0, expression.length)
+        expression = expression.substring(0, pos) + text + expression.substring(pos)
+        cursor = (pos + text.length).coerceIn(0, expression.length)
+    }
+
+    /**
+     * 删除指定位置前的内容：默认删除一个字符；若光标前正好是完整函数片段（如 `sin(`），
+     * 与该片段一起整体删除，保持退格删除函数片段的既有手感。
+     */
+    fun deleteAt(position: Int) {
+        val pos = position.coerceIn(0, expression.length)
+        if (pos == 0) {
+            cursor = 0
+            return
+        }
+        val before = expression.substring(0, pos)
+        val remove = FN_FRAGMENT.find(before)?.value?.length ?: 1
+        expression = before.dropLast(remove) + expression.substring(pos)
+        cursor = (pos - remove).coerceIn(0, expression.length)
     }
 
     private fun compute() {
@@ -167,6 +206,7 @@ class CalculatorSession(
                 lastResult = v
                 evaluated = true
                 error = null
+                cursor = expression.length
                 val repeat = lastBinaryOperation(expr)
                 repeatOp = repeat?.first
                 repeatOperand = repeat?.second
@@ -241,6 +281,7 @@ class CalculatorSession(
     /** 求值失败时清除上一次的完成态与旧结果，退格应编辑原表达式而不是截断旧结果。 */
     private fun fail(code: ErrorCode) {
         error = code
+        cursor = expression.length
         evaluated = false
         lastResult = null
         lastExpr = null
@@ -257,6 +298,7 @@ class CalculatorSession(
         if (evaluated && lastResult != null) {
             val s = lastResult!!
             expression = if (s.length > 1) s.dropLast(1) else ""
+            cursor = expression.length
             evaluated = false
             lastResult = null
             lastExpr = null
@@ -265,12 +307,7 @@ class CalculatorSession(
             error = null
             return
         }
-        val fnFragment = FN_FRAGMENT.find(expression)
-        if (fnFragment != null) {
-            expression = expression.dropLast(fnFragment.value.length)
-            return
-        }
-        expression = expression.dropLast(1)
+        deleteAt(cursor)
     }
 
     fun addRecord(item: HistoryRecord) {
@@ -284,6 +321,7 @@ class CalculatorSession(
         angle = record.angle
         mode = record.mode
         expression = record.expression
+        cursor = expression.length
         evaluated = false
         error = null
         val r = CalculatorEngine.evaluate(record.expression, record.angle, ans)
@@ -356,6 +394,7 @@ class CalculatorSession(
     /** 用给定表达式开始新一轮输入（如求值后用函数包裹结果），不写历史。 */
     fun replaceExpression(expr: String) {
         expression = expr
+        cursor = expression.length
         evaluated = false
         error = null
         lastResult = null
@@ -366,6 +405,7 @@ class CalculatorSession(
 
     fun clearAll() {
         expression = ""
+        cursor = 0
         evaluated = false
         error = null
         lastResult = null

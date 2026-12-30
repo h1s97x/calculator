@@ -16,6 +16,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,12 +52,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -169,7 +176,11 @@ fun CalculatorScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp),
     ) {
-        DisplayCard(state = state, onKey = { viewModel.press(it) })
+        DisplayCard(
+            state = state,
+            onKey = { viewModel.press(it) },
+            onCursorChange = { viewModel.moveCursor(it) },
+        )
 
         Spacer(Modifier.height(10.dp))
 
@@ -342,6 +353,7 @@ private fun RecentHistoryLines(
 private fun DisplayCard(
     state: CalculatorUiState,
     onKey: (String) -> Unit,
+    onCursorChange: (Int) -> Unit,
 ) {
     val c = LocalCalcColors.current
     val haptics = rememberHaptics()
@@ -394,7 +406,12 @@ private fun DisplayCard(
             history = recentHistory,
             visible = state.recentHistoryExpanded,
         )
-        ExpressionLine(text = state.expressionLine)
+        ExpressionLine(
+            text = state.expressionLine,
+            cursor = state.cursor,
+            editable = !state.evaluated && state.expressionLine == state.expression,
+            onCursorChange = onCursorChange,
+        )
         Spacer(Modifier.height(2.dp))
         Box(
             modifier = Modifier
@@ -452,32 +469,73 @@ private fun DisplayCard(
 }
 
 @Composable
-private fun ExpressionLine(text: String) {
+private fun ExpressionLine(
+    text: String,
+    cursor: Int,
+    editable: Boolean,
+    onCursorChange: (Int) -> Unit,
+) {
     val c = LocalCalcColors.current
+    val density = LocalDensity.current
+    val scroll = rememberScrollState()
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    var viewportWidth by remember { mutableStateOf(0) }
+    LaunchedEffect(text, cursor, editable, layout, viewportWidth) {
+        val l = layout ?: return@LaunchedEffect
+        if (viewportWidth <= 0) return@LaunchedEffect
+        val target = if (editable) cursor.coerceIn(0, text.length) else text.length
+        val x = l.getHorizontalPosition(target, usePrimaryDirection = true)
+        val margin = with(density) { 24.dp.toPx() }
+        val current = scroll.value.toFloat()
+        val desired = when {
+            x - margin < current -> x - margin
+            x + margin > current + viewportWidth -> x + margin - viewportWidth
+            else -> current
+        }
+        if (desired != current) {
+            scroll.animateScrollTo(desired.toInt().coerceIn(0, scroll.maxValue))
+        }
+    }
     Box(
         modifier = Modifier.fillMaxWidth().height(26.dp),
         contentAlignment = Alignment.CenterEnd,
     ) {
-        AnimatedContent(
-            targetState = text,
-            transitionSpec = {
-                (fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 2 }) togetherWith fadeOut(tween(100))
-            },
-            contentAlignment = Alignment.CenterEnd,
-            label = "expressionLine",
-        ) { line ->
-            val scroll = rememberScrollState()
-            LaunchedEffect(line, scroll.maxValue) {
-                if (scroll.maxValue > 0) scroll.animateScrollTo(scroll.maxValue)
-            }
+        Box(
+            modifier = Modifier
+                .onSizeChanged { viewportWidth = it.width }
+                .horizontalScroll(scroll),
+        ) {
             Text(
-                text = line,
-                modifier = Modifier.horizontalScroll(scroll),
+                text = text,
+                modifier = Modifier
+                    .pointerInput(editable, text) {
+                        if (!editable) return@pointerInput
+                        detectTapGestures { pos ->
+                            val l = layout ?: return@detectTapGestures
+                            onCursorChange(l.getOffsetForPosition(pos))
+                        }
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        if (!editable) return@drawWithContent
+                        val l = layout ?: return@drawWithContent
+                        val x = l.getHorizontalPosition(
+                            cursor.coerceIn(0, text.length),
+                            usePrimaryDirection = true,
+                        )
+                        drawLine(
+                            color = c.accent,
+                            start = Offset(x, 3.dp.toPx()),
+                            end = Offset(x, size.height - 3.dp.toPx()),
+                            strokeWidth = 2.dp.toPx(),
+                        )
+                    },
                 color = c.mutedText,
                 fontSize = 18.sp,
                 maxLines = 1,
                 softWrap = false,
                 style = TextStyle(fontFeatureSettings = "tnum"),
+                onTextLayout = { layout = it },
             )
         }
     }

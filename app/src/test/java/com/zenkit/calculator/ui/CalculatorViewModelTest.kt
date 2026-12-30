@@ -1529,6 +1529,59 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun `cursor edits insert at tapped position and survive saved state restore`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        for (key in listOf("1", "2", "3")) vm.press(key)
+        vm.moveCursor(1)
+        assertEquals(1, vm.state.value.cursor)
+
+        vm.press("+")
+        assertEquals("1+23", vm.state.value.expression)
+        assertEquals(2, vm.state.value.cursor)
+        vm.press("4")
+        assertEquals("1+423", vm.state.value.expression)
+        assertEquals(3, vm.state.value.cursor)
+        assertEquals("424", vm.state.value.display)
+
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        assertEquals("1+423", restored.state.value.expression)
+        assertEquals(3, restored.state.value.cursor)
+        restored.press("0")
+        assertEquals("1+4023", restored.state.value.expression)
+        assertEquals(4, restored.state.value.cursor)
+
+        restored.moveCursor(2)
+        restored.press("⌫")
+        assertEquals("14023", restored.state.value.expression)
+        assertEquals(1, restored.state.value.cursor)
+    }
+
+    @Test
+    fun `saved cursor is clamped and defaults to end for old state`() {
+        val outOfRange = SavedStateHandle(
+            mapOf(
+                CalculatorViewModel.KEY_SESSION_EXPRESSION to "12",
+                CalculatorViewModel.KEY_SESSION_CURSOR to 99,
+            ),
+        )
+        assertEquals(2, createVm(savedStateHandle = outOfRange).state.value.cursor)
+
+        val negative = SavedStateHandle(
+            mapOf(
+                CalculatorViewModel.KEY_SESSION_EXPRESSION to "12",
+                CalculatorViewModel.KEY_SESSION_CURSOR to -3,
+            ),
+        )
+        assertEquals(0, createVm(savedStateHandle = negative).state.value.cursor)
+
+        val legacy = SavedStateHandle(
+            mapOf(CalculatorViewModel.KEY_SESSION_EXPRESSION to "12"),
+        )
+        assertEquals(2, createVm(savedStateHandle = legacy).state.value.cursor)
+    }
+
+    @Test
     fun `malformed saved ans and memory values are ignored`() {
         val handle = SavedStateHandle(
             mapOf(
