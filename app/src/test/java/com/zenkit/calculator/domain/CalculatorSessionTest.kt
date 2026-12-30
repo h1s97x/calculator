@@ -381,4 +381,106 @@ class CalculatorSessionTest {
         assertEquals("3", restored.value)
         assertEquals("1+2", restored.expression)
     }
+
+    @Test
+    fun `equals repeats last binary operation on current result`() {
+        val s = sessionWith(listOf("2", "+", "3", "="))
+        assertEquals("5", s.value)
+        s.press("=")
+        assertEquals("8", s.value)
+        assertEquals("5+3", s.expression)
+        assertEquals("5+3", s.lastExpr)
+        s.press("=")
+        assertEquals("11", s.value)
+        assertEquals("8+3", s.expression)
+        assertEquals(3, s.history.size)
+        assertEquals("8+3", s.history.first().expression)
+        assertEquals("11", s.history.first().value)
+    }
+
+    @Test
+    fun `repeat equals uses rightmost top level operator and operand`() {
+        val precedence = sessionWith(listOf("2", "+", "3", "×", "4", "="))
+        assertEquals("14", precedence.value)
+        precedence.press("=")
+        assertEquals("56", precedence.value)
+        assertEquals("14×4", precedence.expression)
+        precedence.press("=")
+        assertEquals("224", precedence.value)
+
+        val grouped = sessionWith(listOf("2", "+", "(", "3", "×", "4", ")", "="))
+        assertEquals("14", grouped.value)
+        grouped.press("=")
+        assertEquals("26", grouped.value)
+        assertEquals("14+(3×4)", grouped.expression)
+
+        val function = sessionWith(listOf("sin(", "30", ")", "+", "1", "="))
+        assertEquals("1.5", function.value)
+        function.press("=")
+        assertEquals("2.5", function.value)
+        assertEquals("1.5+1", function.expression)
+    }
+
+    @Test
+    fun `repeat equals handles unary exponent percent and scientific notation`() {
+        val power = sessionWith(listOf("2", "^", "-", "3", "="))
+        assertEquals("0.125", power.value)
+        power.press("=")
+        assertEquals("512", power.value)
+        assertEquals("0.125^-3", power.expression)
+
+        val percent = sessionWith(listOf("100", "+", "20", "%", "="))
+        assertEquals("120", percent.value)
+        percent.press("=")
+        assertEquals("144", percent.value)
+        assertEquals("120+20%", percent.expression)
+
+        val sci = sessionWith(listOf("2", "e", "-", "3"))
+        assertEquals("2e-3", sci.expression)
+        sci.press("=")
+        assertEquals("0.002", sci.value)
+        sci.press("=")
+        assertEquals("0.002", sci.value)
+        assertEquals("2e-3", sci.expression)
+    }
+
+    @Test
+    fun `repeat state clears on new input backspace angle change and replay`() {
+        val fresh = sessionWith(listOf("2", "+", "3", "=", "7", "="))
+        assertEquals("7", fresh.value)
+        assertEquals("7", fresh.expression)
+
+        val edited = sessionWith(listOf("9", "×", "9", "=", "⌫", "="))
+        assertEquals("8", edited.value)
+        assertEquals("8", edited.expression)
+
+        val angle = sessionWith(listOf("2", "+", "3", "="))
+        angle.changeAngle(Angle.RAD)
+        angle.press("=")
+        assertEquals("5", angle.value)
+        assertEquals("2+3", angle.expression)
+
+        val replay = CalculatorSession(clock = { 1000L })
+        replay.replay(HistoryRecord("6×7", "42", Mode.STANDARD, Angle.DEG, 1L))
+        replay.press("=")
+        assertEquals("294", replay.value)
+        assertEquals("42×7", replay.expression)
+    }
+
+    @Test
+    fun `snapshot round trip keeps repeat equals and drops stale repeat context`() {
+        val s = sessionWith(listOf("2", "+", "3", "="))
+        val restored = CalculatorSession()
+        restored.restore(s.snapshot())
+        restored.press("=")
+        assertEquals("8", restored.value)
+        assertEquals("5+3", restored.expression)
+
+        val corrupted = s.snapshot().copy(evaluated = false, lastResult = null)
+        val fallback = CalculatorSession()
+        fallback.restore(corrupted)
+        fallback.press("=")
+        assertEquals("5", fallback.value)
+        assertEquals("2+3", fallback.expression)
+    }
 }

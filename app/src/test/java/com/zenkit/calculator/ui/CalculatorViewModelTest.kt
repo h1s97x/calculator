@@ -1325,4 +1325,26 @@ class CalculatorViewModelTest {
         assertTrue(speech.spoken.isEmpty())
         assertEquals(1, speech.stopCount)
     }
+
+    @Test
+    fun `repeat equals appends history and survives saved state restore`() {
+        val store = InMemoryHistoryStore()
+        val handle = SavedStateHandle()
+        val vm = createVm(store = store, savedStateHandle = handle)
+        for (key in listOf("2", "+", "3", "=", "=")) vm.press(key)
+
+        assertEquals("8", vm.state.value.display)
+        assertEquals("5+3 =", vm.state.value.expressionLine)
+        assertEquals("5+3", vm.state.value.expression)
+        assertEquals(2, store.snapshot.size)
+        assertEquals("5+3", store.snapshot.first().expression)
+        assertEquals("8", store.snapshot.first().value)
+
+        val restored = createVm(store = store, savedStateHandle = copySavedState(handle))
+        restored.press("=")
+        assertEquals("11", restored.state.value.display)
+        assertEquals("8+3 =", restored.state.value.expressionLine)
+        assertEquals(3, store.snapshot.size)
+        assertEquals("8+3", store.snapshot.first().expression)
+    }
 }

@@ -19,6 +19,8 @@ class CalculatorSession(
         private set
     var lastExpr: String? = null
         private set
+    private var repeatOp: String? = null
+    private var repeatOperand: String? = null
 
     private val _history = mutableListOf<HistoryRecord>()
     val history: List<HistoryRecord> get() = _history
@@ -32,6 +34,8 @@ class CalculatorSession(
         val lastExpr: String?,
         val mode: Mode,
         val angle: Angle,
+        val repeatOp: String? = null,
+        val repeatOperand: String? = null,
     )
 
     fun snapshot(): Snapshot = Snapshot(
@@ -42,6 +46,8 @@ class CalculatorSession(
         lastExpr = lastExpr,
         mode = mode,
         angle = angle,
+        repeatOp = repeatOp,
+        repeatOperand = repeatOperand,
     )
 
     fun restore(snapshot: Snapshot) {
@@ -52,6 +58,8 @@ class CalculatorSession(
         evaluated = snapshot.evaluated && snapshot.lastResult != null
         // 没有结果时，残留的上次求值表达式同样不可信。
         lastExpr = snapshot.lastExpr.takeIf { lastResult != null }
+        repeatOp = snapshot.repeatOp.takeIf { evaluated && lastResult != null }
+        repeatOperand = snapshot.repeatOperand.takeIf { evaluated && lastResult != null && repeatOp != null }
         mode = snapshot.mode
         angle = snapshot.angle
     }
@@ -94,6 +102,8 @@ class CalculatorSession(
             evaluated = false
             lastResult = null
             lastExpr = null
+            repeatOp = null
+            repeatOperand = null
         }
 
         if (evaluated) {
@@ -108,6 +118,8 @@ class CalculatorSession(
                 evaluated = false
                 lastResult = null
                 lastExpr = null
+                repeatOp = null
+                repeatOperand = null
             }
         }
         expression += key
@@ -118,18 +130,33 @@ class CalculatorSession(
             fail(ErrorCode.EMPTY)
             return
         }
-        when (val r = CalculatorEngine.evaluate(expression, angle)) {
+        if (evaluated && lastResult != null) {
+            val op = repeatOp
+            val operand = repeatOperand
+            if (op != null && operand != null) {
+                // 已完成求值后再次按「=」：用当前结果重复最后一次顶层二元运算。
+                expression = "${lastResult!!}$op$operand"
+            }
+        }
+        evaluateCurrent(expression)
+    }
+
+    private fun evaluateCurrent(expr: String) {
+        when (val r = CalculatorEngine.evaluate(expr, angle)) {
             is EvalResult.Err -> fail(r.code)
             is EvalResult.Ok -> {
                 val v = CalculatorFormatter.format(r.value)
                 // §4：求值后表达式区保留「完整表达式 =」，不被结果替换。
-                lastExpr = expression
+                lastExpr = expr
                 lastResult = v
                 evaluated = true
                 error = null
+                val repeat = lastBinaryOperation(expr)
+                repeatOp = repeat?.first
+                repeatOperand = repeat?.second
                 addRecord(
                     HistoryRecord(
-                        expression = expression,
+                        expression = expr,
                         value = v,
                         mode = mode,
                         angle = angle,
@@ -140,12 +167,69 @@ class CalculatorSession(
         }
     }
 
+    /**
+     * 找出表达式最右侧的顶层二元运算符及其右操作数，用于重复按「=」。
+     * 括号内运算符、开头的正负号与科学计数法的指数符号（如 `2e-3`）不会被误判为二元运算。
+     */
+    private fun lastBinaryOperation(expr: String): Pair<String, String>? {
+        var depth = 0
+        var expectOperand = true
+        var lastIndex = -1
+        var lastOp: String? = null
+        var i = 0
+        while (i < expr.length) {
+            val ch = expr[i]
+            when {
+                ch.isDigit() || ch == '.' -> {
+                    val m = NUMBER_REGEX.find(expr.substring(i))
+                    if (m != null) {
+                        i += m.value.length
+                        expectOperand = false
+                        continue
+                    }
+                    expectOperand = false
+                }
+                ch.isLetter() -> {
+                    while (i < expr.length && expr[i].isLetter()) i += 1
+                    expectOperand = false
+                    continue
+                }
+                ch == '(' -> {
+                    depth += 1
+                    expectOperand = true
+                }
+                ch == ')' -> {
+                    depth = (depth - 1).coerceAtLeast(0)
+                    expectOperand = false
+                }
+                depth == 0 && ch in BINARY_OPERATORS -> {
+                    lastOp = ch.toString()
+                    lastIndex = i
+                    expectOperand = true
+                }
+                depth == 0 && (ch == '+' || ch == '-') && !expectOperand -> {
+                    lastOp = ch.toString()
+                    lastIndex = i
+                    expectOperand = true
+                }
+            }
+            i += 1
+        }
+        val op = lastOp ?: return null
+        if (lastIndex < 0) return null
+        val operand = expr.substring(lastIndex + 1)
+        if (operand.isEmpty()) return null
+        return op to operand
+    }
+
     /** 求值失败时清除上一次的完成态与旧结果，退格应编辑原表达式而不是截断旧结果。 */
     private fun fail(code: ErrorCode) {
         error = code
         evaluated = false
         lastResult = null
         lastExpr = null
+        repeatOp = null
+        repeatOperand = null
     }
 
     private fun backspace() {
@@ -160,6 +244,8 @@ class CalculatorSession(
             evaluated = false
             lastResult = null
             lastExpr = null
+            repeatOp = null
+            repeatOperand = null
             error = null
             return
         }
@@ -189,9 +275,14 @@ class CalculatorSession(
             lastResult = CalculatorFormatter.format(r.value)
             lastExpr = record.expression
             evaluated = true
+            val repeat = lastBinaryOperation(record.expression)
+            repeatOp = repeat?.first
+            repeatOperand = repeat?.second
         } else {
             lastResult = null
             lastExpr = null
+            repeatOp = null
+            repeatOperand = null
             error = (r as EvalResult.Err).code
         }
     }
@@ -203,6 +294,9 @@ class CalculatorSession(
 
     fun changeAngle(newAngle: Angle) {
         angle = newAngle
+        // 角度单位变化后再次按「=」应重新求值原表达式，而不是重复旧运算。
+        repeatOp = null
+        repeatOperand = null
     }
 
     /** 用给定表达式开始新一轮输入（如求值后用函数包裹结果），不写历史。 */
@@ -212,6 +306,8 @@ class CalculatorSession(
         error = null
         lastResult = null
         lastExpr = null
+        repeatOp = null
+        repeatOperand = null
     }
 
     fun clearAll() {
@@ -220,10 +316,14 @@ class CalculatorSession(
         error = null
         lastResult = null
         lastExpr = null
+        repeatOp = null
+        repeatOperand = null
     }
 
     companion object {
         private val OPERATORS = setOf("+", "-", "×", "÷", "*", "/", "^", "%", "!")
+        private val BINARY_OPERATORS = setOf('×', '÷', '*', '/', '^')
+        private val NUMBER_REGEX = Regex("""^(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?""")
         private val FN_FRAGMENT = Regex("(?:sin|cos|tan|asin|acos|atan|ln|log|exp|pow10|sqrt|sqr|mod|abs)\\($")
     }
 }

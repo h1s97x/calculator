@@ -202,6 +202,10 @@ class CalculatorViewModel(
                         .takeIf { it.isNotEmpty() },
                     mode = mode,
                     angle = angle,
+                    repeatOp = savedStateHandle.get<String>(KEY_SESSION_REPEAT_OP)
+                        ?.takeIf { it.isNotEmpty() },
+                    repeatOperand = savedStateHandle.get<String>(KEY_SESSION_REPEAT_OPERAND)
+                        ?.takeIf { it.isNotEmpty() },
                 ),
             )
         }
@@ -300,6 +304,8 @@ class CalculatorViewModel(
         savedStateHandle[KEY_SESSION_ERROR] = session.error?.name.orEmpty()
         savedStateHandle[KEY_SESSION_LAST_RESULT] = session.lastResult.orEmpty()
         savedStateHandle[KEY_SESSION_LAST_EXPR] = session.lastExpr.orEmpty()
+        savedStateHandle[KEY_SESSION_REPEAT_OP] = session.snapshot().repeatOp.orEmpty()
+        savedStateHandle[KEY_SESSION_REPEAT_OPERAND] = session.snapshot().repeatOperand.orEmpty()
         savedStateHandle[KEY_SESSION_MODE] = session.mode.name
         savedStateHandle[KEY_SESSION_ANGLE] = session.angle.name
         savedStateHandle[KEY_PAGE] = st.page.name
@@ -939,6 +945,8 @@ class CalculatorViewModel(
         internal const val KEY_SESSION_ERROR = "session_error"
         internal const val KEY_SESSION_LAST_RESULT = "session_last_result"
         internal const val KEY_SESSION_LAST_EXPR = "session_last_expr"
+        internal const val KEY_SESSION_REPEAT_OP = "session_repeat_op"
+        internal const val KEY_SESSION_REPEAT_OPERAND = "session_repeat_operand"
         internal const val KEY_SESSION_MODE = "session_mode"
         internal const val KEY_SESSION_ANGLE = "session_angle"
         internal const val KEY_PAGE = "page"
