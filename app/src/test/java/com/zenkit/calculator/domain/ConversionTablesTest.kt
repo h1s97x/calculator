@@ -100,13 +100,79 @@ class ConversionTablesTest {
     }
 
     @Test
+    fun timeConversions() {
+        val c = ConversionTables.TIME
+        assertConvert(c, "h", "min", 1.0, 60.0)
+        assertConvert(c, "d", "h", 1.0, 24.0)
+        assertConvert(c, "wk", "d", 1.0, 7.0)
+        assertConvert(c, "s", "ms", 1.0, 1000.0)
+        assertConvert(c, "ms", "us", 1.0, 1000.0)
+        assertConvert(c, "us", "ns", 1.0, 1000.0)
+        assertConvert(c, "min", "s", 1.5, 90.0)
+        assertEquals("h", c.defaultFromId)
+        assertEquals("min", c.defaultToId)
+    }
+
+    @Test
+    fun dataConversions() {
+        val c = ConversionTables.DATA
+        assertConvert(c, "byte", "bit", 1.0, 8.0)
+        assertConvert(c, "kb", "byte", 1.0, 1024.0)
+        assertConvert(c, "mb", "kb", 1.0, 1024.0)
+        assertConvert(c, "gb", "mb", 1.0, 1024.0)
+        assertConvert(c, "tb", "gb", 1.0, 1024.0)
+        assertConvert(c, "pb", "tb", 1.0, 1024.0)
+        assertConvert(c, "gb", "bit", 1.0, 1024.0 * 1024.0 * 1024.0 * 8.0)
+        assertEquals("gb", c.defaultFromId)
+        assertEquals("mb", c.defaultToId)
+    }
+
+    @Test
+    fun energyConversions() {
+        val c = ConversionTables.ENERGY
+        assertConvert(c, "kj", "j", 1.0, 1000.0)
+        assertConvert(c, "cal", "j", 1.0, 4.184)
+        assertConvert(c, "kcal", "kj", 1.0, 4.184)
+        assertConvert(c, "wh", "j", 1.0, 3600.0)
+        assertConvert(c, "kwh", "wh", 1.0, 1000.0)
+        assertConvert(c, "ev", "j", 1.0, 1.602176634e-19, 1e-12)
+        assertEquals("kcal", c.defaultFromId)
+        assertEquals("kj", c.defaultToId)
+    }
+
+    @Test
+    fun angleConversions() {
+        val c = ConversionTables.ANGLE
+        assertConvert(c, "deg", "rad", 180.0, Math.PI)
+        assertConvert(c, "rad", "deg", Math.PI, 180.0)
+        assertConvert(c, "turn", "deg", 1.0, 360.0)
+        assertConvert(c, "grad", "deg", 100.0, 90.0)
+        assertConvert(c, "deg", "arcmin", 1.0, 60.0)
+        assertConvert(c, "deg", "arcsec", 1.0, 3600.0)
+        assertEquals("deg", c.defaultFromId)
+        assertEquals("rad", c.defaultToId)
+    }
+
+    @Test
+    fun frequencyConversions() {
+        val c = ConversionTables.FREQUENCY
+        assertConvert(c, "khz", "hz", 1.0, 1000.0)
+        assertConvert(c, "mhz", "khz", 1.0, 1000.0)
+        assertConvert(c, "ghz", "mhz", 1.0, 1000.0)
+        assertConvert(c, "rpm", "hz", 60.0, 1.0)
+        assertConvert(c, "hz", "rpm", 1.0, 60.0)
+        assertEquals("ghz", c.defaultFromId)
+        assertEquals("mhz", c.defaultToId)
+    }
+
+    @Test
     fun invalidUnitsAndValues() {
         val c = ConversionTables.LENGTH
         assertNull(c.convert("m", "unknown", 1.0))
         assertNull(c.convert("unknown", "m", 1.0))
         assertNull(c.convert("m", "cm", Double.NaN))
         assertNull(ConversionTables.byId("unknown"))
-        assertEquals(8, ConversionTables.all.size)
+        assertEquals(13, ConversionTables.all.size)
         assertEquals(ConversionTables.LENGTH, ConversionTables.byId("length"))
     }
 
@@ -122,7 +188,7 @@ class ConversionTablesTest {
 
     @Test
     fun allCategoryDefaultsAndIdsAreValid() {
-        assertEquals(8, ConversionTables.all.map { it.id }.toSet().size)
+        assertEquals(13, ConversionTables.all.map { it.id }.toSet().size)
         for (category in ConversionTables.all) {
             assertEquals(category, ConversionTables.byId(category.id))
             assertNotNull(category.unit(category.defaultFromId), "${category.id} 缺少默认源单位")
@@ -150,6 +216,10 @@ class ConversionTablesTest {
             Triple(ConversionTables.VOLUME, "gal" to "l", 3.785411784),
             Triple(ConversionTables.PRESSURE, "atm" to "psi", 14.695948775513449),
             Triple(ConversionTables.POWER, "hp" to "kw", 0.73549875),
+            Triple(ConversionTables.TIME, "wk" to "s", 604800.0),
+            Triple(ConversionTables.DATA, "tb" to "gb", 1024.0),
+            Triple(ConversionTables.ANGLE, "turn" to "rad", 2.0 * Math.PI),
+            Triple(ConversionTables.FREQUENCY, "ghz" to "hz", 1e9),
         )
         for ((category, pair, expected) in pairs) {
             val (from, to) = pair

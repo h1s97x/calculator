@@ -91,6 +91,14 @@ private val PHYSICS_GROUP = listOf(
     ConverterPage.POWER,
 )
 
+private val DAILY_GROUP = listOf(
+    ConverterPage.TIME,
+    ConverterPage.DATA,
+    ConverterPage.ENERGY,
+    ConverterPage.ANGLE,
+    ConverterPage.FREQUENCY,
+)
+
 private val RADIX_GROUP = listOf(ConverterPage.RADIX)
 
 private enum class UnitTarget { FROM, TO }
@@ -153,8 +161,13 @@ private fun ConverterList(
             onOpen = onOpen,
         )
         ConverterGroupCard(
-            pages = RADIX_GROUP,
+            pages = DAILY_GROUP,
             startIndex = EXCHANGE_GROUP.size + METRIC_GROUP.size + PHYSICS_GROUP.size,
+            onOpen = onOpen,
+        )
+        ConverterGroupCard(
+            pages = RADIX_GROUP,
+            startIndex = EXCHANGE_GROUP.size + METRIC_GROUP.size + PHYSICS_GROUP.size + DAILY_GROUP.size,
             onOpen = onOpen,
         )
     }

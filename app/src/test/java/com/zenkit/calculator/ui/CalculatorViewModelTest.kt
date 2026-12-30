@@ -458,6 +458,27 @@ class CalculatorViewModelTest {
         assertEquals("m", restored.state.value.unitToId)
     }
 
+    @Test
+    fun `new conversion categories open with defaults and convert values`() {
+        val vm = createVm()
+        vm.openConverterPage(ConverterPage.TIME)
+        assertEquals("time", vm.state.value.unitCategoryId)
+        assertEquals("h", vm.state.value.unitFromId)
+        assertEquals("min", vm.state.value.unitToId)
+        assertEquals("60", vm.state.value.unitToText)
+        vm.onUnitFromTextChange("2")
+        assertEquals("120", vm.state.value.unitToText)
+
+        vm.openConverterPage(ConverterPage.DATA)
+        assertEquals("1024", vm.state.value.unitToText)
+        vm.openConverterPage(ConverterPage.ENERGY)
+        assertEquals("4.184", vm.state.value.unitToText)
+        vm.openConverterPage(ConverterPage.ANGLE)
+        assertEquals("0.017453", vm.state.value.unitToText)
+        vm.openConverterPage(ConverterPage.FREQUENCY)
+        assertEquals("1000", vm.state.value.unitToText)
+    }
+
     // ---- 进制换算 ----
 
     @Test

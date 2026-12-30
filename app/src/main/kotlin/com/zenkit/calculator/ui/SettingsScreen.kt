@@ -324,7 +324,7 @@ private fun AboutCard() {
             color = c.digitContent,
         )
         Text(
-            text = "支持基础计算、科学计算（三角函数、反函数、阶乘、对数、幂与根号等）以及常用换算：汇率、房贷、长度、面积、体积、重量、温度、速度、压强、功率与进制互转。",
+            text = "支持基础计算、科学计算（三角函数、反函数、阶乘、对数、幂与根号等）以及常用换算：汇率、房贷、长度、面积、体积、重量、温度、速度、压强、功率、时间、数据存储、能量、角度、频率与进制互转。",
             modifier = Modifier.padding(top = 6.dp),
             color = c.mutedText,
             fontSize = 13.sp,

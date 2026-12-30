@@ -32,7 +32,8 @@ private val IconOrange = Color(0xFFF97316)
 
 /**
  * 换算列表用的自绘 Canvas 彩色图标：按分组配色（汇率 / 房贷 / 进制为蓝色系，
- * 长度 / 面积 / 体积 / 重量为绿色系，温度 / 速度 / 压强 / 功率为橙色系）。
+ * 长度 / 面积 / 体积 / 重量 / 数据存储为绿色系，
+ * 温度 / 速度 / 压强 / 功率 / 时间 / 能量 / 角度 / 频率为橙色系）。
  */
 @Composable
 internal fun ConverterIcon(page: ConverterPage, modifier: Modifier = Modifier) {
@@ -51,6 +52,11 @@ internal fun ConverterIcon(page: ConverterPage, modifier: Modifier = Modifier) {
             ConverterPage.SPEED -> drawSpeedIcon(w, h)
             ConverterPage.PRESSURE -> drawPressureIcon(w, h)
             ConverterPage.POWER -> drawPowerIcon(w, h)
+            ConverterPage.TIME -> drawTimeIcon(w, h)
+            ConverterPage.DATA -> drawDataIcon(w, h)
+            ConverterPage.ENERGY -> drawEnergyIcon(w, h)
+            ConverterPage.ANGLE -> drawAngleIcon(w, h)
+            ConverterPage.FREQUENCY -> drawFrequencyIcon(w, h)
             ConverterPage.RADIX -> drawRadixIcon(measurer, w, h)
         }
     }
@@ -311,6 +317,116 @@ private fun DrawScope.drawPowerIcon(w: Float, h: Float) {
         close()
     }
     drawPath(bolt, Color.White)
+}
+
+/** 时间：橙色时钟（圆环 + 时针分针）。 */
+private fun DrawScope.drawTimeIcon(w: Float, h: Float) {
+    val center = Offset(w * 0.5f, h * 0.5f)
+    val r = w * 0.36f
+    drawCircle(IconOrange, radius = r, center = center, style = Stroke(w * 0.07f))
+    drawLine(
+        color = IconOrange,
+        start = center,
+        end = Offset(center.x, center.y - r * 0.55f),
+        strokeWidth = w * 0.07f,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = IconOrange,
+        start = center,
+        end = Offset(center.x + r * 0.42f, center.y + r * 0.12f),
+        strokeWidth = w * 0.07f,
+        cap = StrokeCap.Round,
+    )
+    drawCircle(IconOrange, radius = w * 0.055f, center = center)
+}
+
+/** 数据存储：绿色三层存储条（每层右侧带白色指示点）。 */
+private fun DrawScope.drawDataIcon(w: Float, h: Float) {
+    listOf(0.14f, 0.4f, 0.66f).forEach { top ->
+        drawRoundRect(
+            color = IconGreen,
+            topLeft = Offset(w * 0.12f, h * top),
+            size = Size(w * 0.76f, h * 0.22f),
+            cornerRadius = CornerRadius(w * 0.08f, w * 0.08f),
+        )
+        drawCircle(
+            color = Color.White,
+            radius = w * 0.04f,
+            center = Offset(w * 0.74f, h * (top + 0.11f)),
+        )
+    }
+}
+
+/** 能量：橙色电池（电极 + 外框 + 内部闪电）。 */
+private fun DrawScope.drawEnergyIcon(w: Float, h: Float) {
+    drawRoundRect(
+        color = IconOrange,
+        topLeft = Offset(w * 0.14f, h * 0.26f),
+        size = Size(w * 0.68f, h * 0.52f),
+        cornerRadius = CornerRadius(w * 0.1f, w * 0.1f),
+        style = Stroke(w * 0.065f),
+    )
+    drawRoundRect(
+        color = IconOrange,
+        topLeft = Offset(w * 0.82f, h * 0.42f),
+        size = Size(w * 0.08f, h * 0.2f),
+        cornerRadius = CornerRadius(w * 0.04f, w * 0.04f),
+    )
+    val bolt = Path().apply {
+        moveTo(w * 0.54f, h * 0.32f)
+        lineTo(w * 0.34f, h * 0.55f)
+        lineTo(w * 0.48f, h * 0.55f)
+        lineTo(w * 0.44f, h * 0.72f)
+        lineTo(w * 0.66f, h * 0.47f)
+        lineTo(w * 0.51f, h * 0.47f)
+        close()
+    }
+    drawPath(bolt, IconOrange)
+}
+
+/** 角度：橙色顶点射线与夹角圆弧。 */
+private fun DrawScope.drawAngleIcon(w: Float, h: Float) {
+    val vertex = Offset(w * 0.16f, h * 0.82f)
+    drawLine(
+        color = IconOrange,
+        start = vertex,
+        end = Offset(w * 0.86f, h * 0.82f),
+        strokeWidth = w * 0.065f,
+        cap = StrokeCap.Round,
+    )
+    drawLine(
+        color = IconOrange,
+        start = vertex,
+        end = Offset(w * 0.74f, h * 0.16f),
+        strokeWidth = w * 0.065f,
+        cap = StrokeCap.Round,
+    )
+    drawArc(
+        color = IconOrange.copy(alpha = 0.75f),
+        startAngle = 311f,
+        sweepAngle = 49f,
+        useCenter = false,
+        topLeft = Offset(vertex.x - w * 0.46f, vertex.y - h * 0.46f),
+        size = Size(w * 0.46f * 2f, h * 0.46f * 2f),
+        style = Stroke(w * 0.05f, cap = StrokeCap.Round),
+    )
+}
+
+/** 频率：橙色正弦波形。 */
+private fun DrawScope.drawFrequencyIcon(w: Float, h: Float) {
+    val path = Path()
+    val steps = 32
+    for (i in 0..steps) {
+        val x = i.toFloat() / steps
+        val y = 0.5f + 0.3f * sin(x * Math.PI * 4).toFloat()
+        if (i == 0) path.moveTo(w * x, h * y) else path.lineTo(w * x, h * y)
+    }
+    drawPath(
+        path = path,
+        color = IconOrange,
+        style = Stroke(w * 0.075f, cap = StrokeCap.Round),
+    )
 }
 
 /** 进制：蓝色纸张（右上角折角），中间写「01」。 */

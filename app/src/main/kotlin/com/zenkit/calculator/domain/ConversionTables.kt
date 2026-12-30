@@ -188,8 +188,92 @@ object ConversionTables {
         defaultToId = "w",
     )
 
+    val TIME = ConversionCategory(
+        id = "time",
+        name = "时间",
+        description = "纳秒、微秒、毫秒、秒、分钟、小时、天、周",
+        units = listOf(
+            linear("ns", "纳秒", "ns", 1e-9),
+            linear("us", "微秒", "µs", 1e-6),
+            linear("ms", "毫秒", "ms", 1e-3),
+            linear("s", "秒", "s", 1.0),
+            linear("min", "分钟", "min", 60.0),
+            linear("h", "小时", "h", 3600.0),
+            linear("d", "天", "d", 86400.0),
+            linear("wk", "周", "wk", 604800.0),
+        ),
+        defaultFromId = "h",
+        defaultToId = "min",
+    )
+
+    val DATA = ConversionCategory(
+        id = "data",
+        name = "数据存储",
+        description = "比特、字节、千字节、兆字节、吉字节、太字节、拍字节",
+        units = listOf(
+            linear("bit", "比特", "bit", 0.125),
+            linear("byte", "字节", "B", 1.0),
+            linear("kb", "千字节", "KB", 1024.0),
+            linear("mb", "兆字节", "MB", 1024.0 * 1024.0),
+            linear("gb", "吉字节", "GB", 1024.0 * 1024.0 * 1024.0),
+            linear("tb", "太字节", "TB", 1024.0 * 1024.0 * 1024.0 * 1024.0),
+            linear("pb", "拍字节", "PB", 1024.0 * 1024.0 * 1024.0 * 1024.0 * 1024.0),
+        ),
+        defaultFromId = "gb",
+        defaultToId = "mb",
+    )
+
+    val ENERGY = ConversionCategory(
+        id = "energy",
+        name = "能量",
+        description = "焦耳、千焦、卡路里、千卡、瓦时、千瓦时、电子伏",
+        units = listOf(
+            linear("j", "焦耳", "J", 1.0),
+            linear("kj", "千焦", "kJ", 1000.0),
+            linear("cal", "卡路里", "cal", 4.184),
+            linear("kcal", "千卡", "kcal", 4184.0),
+            linear("wh", "瓦时", "Wh", 3600.0),
+            linear("kwh", "千瓦时", "kWh", 3.6e6),
+            linear("ev", "电子伏", "eV", 1.602176634e-19),
+        ),
+        defaultFromId = "kcal",
+        defaultToId = "kj",
+    )
+
+    val ANGLE = ConversionCategory(
+        id = "angle",
+        name = "角度",
+        description = "度、弧度、百分度、圈、角分、角秒",
+        units = listOf(
+            linear("deg", "度", "°", 1.0),
+            linear("rad", "弧度", "rad", 180.0 / Math.PI),
+            linear("grad", "百分度", "grad", 0.9),
+            linear("turn", "圈", "turn", 360.0),
+            linear("arcmin", "角分", "′", 1.0 / 60.0),
+            linear("arcsec", "角秒", "″", 1.0 / 3600.0),
+        ),
+        defaultFromId = "deg",
+        defaultToId = "rad",
+    )
+
+    val FREQUENCY = ConversionCategory(
+        id = "frequency",
+        name = "频率",
+        description = "赫兹、千赫、兆赫、吉赫、转/分",
+        units = listOf(
+            linear("hz", "赫兹", "Hz", 1.0),
+            linear("khz", "千赫", "kHz", 1e3),
+            linear("mhz", "兆赫", "MHz", 1e6),
+            linear("ghz", "吉赫", "GHz", 1e9),
+            linear("rpm", "转/分", "rpm", 1.0 / 60.0),
+        ),
+        defaultFromId = "ghz",
+        defaultToId = "mhz",
+    )
+
     val all: List<ConversionCategory> = listOf(
         LENGTH, AREA, VOLUME, WEIGHT, TEMPERATURE, SPEED, PRESSURE, POWER,
+        TIME, DATA, ENERGY, ANGLE, FREQUENCY,
     )
 
     fun byId(id: String): ConversionCategory? = all.firstOrNull { it.id == id }

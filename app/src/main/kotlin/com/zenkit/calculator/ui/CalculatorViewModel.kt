@@ -61,6 +61,11 @@ enum class ConverterPage(val title: String, val categoryId: String?) {
     SPEED("速度", "speed"),
     PRESSURE("压强", "pressure"),
     POWER("功率", "power"),
+    TIME("时间", "time"),
+    DATA("数据存储", "data"),
+    ENERGY("能量", "energy"),
+    ANGLE("角度", "angle"),
+    FREQUENCY("频率", "frequency"),
     RADIX("进制", null),
 }
 
