@@ -52,11 +52,33 @@ class CalculatorEngineTest {
     fun implicitMultiplicationRules() {
         assertApprox("2π", 6.283185307179586)
         assertValue("2(3+4)", "14")
+        assertValue("2(3+1)", "8")
         assertValue("(1+2)(3+4)", "21")
-        assertError("π2", ErrorCode.SYNTAX)
+        assertApprox("π2", 6.283185307179586)
+        assertValue("e2", "5.43656365691809")
+        assertValue("(1+2)3", "9")
+        assertValue("(1+2)0.5", "1.5")
+        assertValue("sin(30)2", "1", Angle.DEG)
+        assertValue("(1+2)(3+4)2", "42")
         assertApprox("2π^2", 19.739208802178716)
         assertValue("2sin(30)", "1", Angle.DEG)
+        assertValue("3sin(30)", "1.5", Angle.DEG)
+        assertValue("2sqrt(9)", "6")
+        assertValue("2(3)sin(30)", "3", Angle.DEG)
+        assertValue("1e3(2)", "2000")
+        assertValue("(2+1)2^2", "12")
         assertApprox("pi", 3.141592653589793)
+    }
+
+    @Test
+    fun implicitMultiplicationKeepsInvalidForms() {
+        assertError("2.5.3", ErrorCode.SYNTAX)
+        assertError("10%3", ErrorCode.SYNTAX)
+        assertError(".5.5", ErrorCode.SYNTAX)
+        assertError("πpi", ErrorCode.UNKNOWN)
+        assertError("ab", ErrorCode.UNKNOWN)
+        assertError("2foo", ErrorCode.UNKNOWN)
+        assertError("2sqrt", ErrorCode.SYNTAX)
     }
 
     // ---- precedence ----

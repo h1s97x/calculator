@@ -132,14 +132,19 @@ object CalculatorEngine {
         }
     }
 
-    private fun startsImplicitOperand(t: Token): Boolean =
-        t is Token.Lp || t is Token.Const || t is Token.Func
+    private fun startsImplicitOperand(prev: Token, cur: Token): Boolean = when (cur) {
+        is Token.Lp, is Token.Const, is Token.Func -> true
+        // 括号或常数（π / e）后紧跟数字也视为隐式乘法，如 (1+2)3、π2、e2；
+        // 数字后紧跟数字（2.5.3）与后缀运算符后紧跟数字（10%3）仍按语法错误处理。
+        is Token.Num -> prev is Token.Rp || prev is Token.Const
+        else -> false
+    }
 
     private fun insertImplicitMultiplication(tokens: List<Token>): List<Token> {
         val out = mutableListOf<Token>()
         for (cur in tokens) {
             val prev = out.lastOrNull()
-            if (prev != null && isValueEnd(prev) && startsImplicitOperand(cur)) {
+            if (prev != null && isValueEnd(prev) && startsImplicitOperand(prev, cur)) {
                 out.add(Token.Op("*"))
             }
             out.add(cur)
