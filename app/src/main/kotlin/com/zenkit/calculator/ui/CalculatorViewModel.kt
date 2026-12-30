@@ -6,9 +6,11 @@ import androidx.lifecycle.viewModelScope
 import com.zenkit.calculator.data.HistoryStore
 import com.zenkit.calculator.data.InMemorySettingsStore
 import com.zenkit.calculator.data.NoopSpeechAnnouncer
+import com.zenkit.calculator.data.NoopTextClipboard
 import com.zenkit.calculator.data.SettingsStore
 import com.zenkit.calculator.data.SpeechAnnouncer
 import com.zenkit.calculator.data.SpeechStatus
+import com.zenkit.calculator.data.TextClipboard
 import com.zenkit.calculator.data.isUnavailable
 import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.BaseConverter
@@ -70,6 +72,12 @@ enum class ConverterPage(val title: String, val categoryId: String?) {
     RADIX("进制", null),
 }
 
+/** 一次性界面提示（复制反馈、删除撤销等），由界面层以 Snackbar 展示。 */
+data class UiMessage(
+    val id: Long,
+    val text: String,
+)
+
 data class CalculatorUiState(
     val expressionLine: String = "",
     val display: String = "0",
@@ -128,6 +136,8 @@ data class CalculatorUiState(
     val fxRateDrafts: Map<String, String> = emptyMap(),
     val fxRefreshing: Boolean = false,
     val fxMessage: String? = null,
+    /** 当前待展示的一次性提示（复制结果 / 删除撤销）；展示或手动关闭后清空。 */
+    val message: UiMessage? = null,
 ) {
     /** 按关键字过滤后的历史列表；搜索只影响展示，不改变底层存储的 200 条记录。 */
     val visibleHistory: List<HistoryRecord>
@@ -139,6 +149,7 @@ class CalculatorViewModel(
     private val settingsStore: SettingsStore = InMemorySettingsStore(),
     rateFetcher: ExchangeRateFetcher? = null,
     private val speech: SpeechAnnouncer = NoopSpeechAnnouncer,
+    private val clipboard: TextClipboard = NoopTextClipboard,
     private val clock: () -> Long = { System.currentTimeMillis() },
     /** 测试可注入的协程作用域与 IO 调度器；不传时使用 viewModelScope 与 Dispatchers.IO。 */
     private val coroutineScope: CoroutineScope? = null,
@@ -475,6 +486,30 @@ class CalculatorViewModel(
     }
 
     private var lastBackspaceSpeechAt: Long = Long.MIN_VALUE
+    private var messageSeq: Long = 0L
+
+    /** 复制显示区当前结果到系统剪贴板，并通过 [CalculatorUiState.message] 提示成功或失败。 */
+    fun copyResult() {
+        val st = _state.value
+        if (st.error != null || st.display.isEmpty()) return
+        if (clipboard.copy(st.display)) {
+            showMessage("已复制结果")
+        } else {
+            showMessage("复制失败")
+        }
+    }
+
+    /** 关闭指定 id 的提示；id 不匹配时忽略，避免旧提示的自动关闭误清新提示。 */
+    fun dismissMessage(id: Long) {
+        _state.update { current ->
+            if (current.message?.id == id) current.copy(message = null) else current
+        }
+    }
+
+    private fun showMessage(text: String) {
+        messageSeq += 1
+        _state.update { it.copy(message = UiMessage(messageSeq, text)) }
+    }
 
     private fun nextAngle(current: Angle): Angle = when (current) {
         Angle.DEG -> Angle.RAD

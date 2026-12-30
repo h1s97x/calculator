@@ -10,6 +10,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zenkit.calculator.data.AndroidSpeechAnnouncer
+import com.zenkit.calculator.data.AndroidTextClipboard
 import com.zenkit.calculator.data.CalculatorDatabase
 import com.zenkit.calculator.data.OpenErApiExchangeRateFetcher
 import com.zenkit.calculator.data.RoomHistoryStore
@@ -34,6 +35,7 @@ class MainActivity : ComponentActivity() {
                     settingsStore = SharedPreferencesSettingsStore(appContext),
                     rateFetcher = OpenErApiExchangeRateFetcher(),
                     speech = AndroidSpeechAnnouncer(appContext),
+                    clipboard = AndroidTextClipboard(appContext),
                     savedStateHandle = createSavedStateHandle(),
                 )
             }

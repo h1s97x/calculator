@@ -62,6 +62,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -180,6 +181,7 @@ fun CalculatorScreen(
             state = state,
             onKey = { viewModel.press(it) },
             onCursorChange = { viewModel.moveCursor(it) },
+            onCopy = { viewModel.copyResult() },
         )
 
         Spacer(Modifier.height(10.dp))
@@ -354,6 +356,7 @@ private fun DisplayCard(
     state: CalculatorUiState,
     onKey: (String) -> Unit,
     onCursorChange: (Int) -> Unit,
+    onCopy: () -> Unit,
 ) {
     val c = LocalCalcColors.current
     val haptics = rememberHaptics()
@@ -413,11 +416,31 @@ private fun DisplayCard(
             onCursorChange = onCursorChange,
         )
         Spacer(Modifier.height(2.dp))
+        val copyModifier = if (state.error == null) {
+            Modifier
+                .pointerInput(state.display) {
+                    detectTapGestures(
+                        onLongPress = {
+                            haptics.longPress()
+                            onCopy()
+                        },
+                    )
+                }
+                .semantics {
+                    onLongClick(label = "复制结果") {
+                        onCopy()
+                        true
+                    }
+                }
+        } else {
+            Modifier
+        }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(72.dp)
-                .graphicsLayer { translationX = shake.value.dp.toPx() },
+                .graphicsLayer { translationX = shake.value.dp.toPx() }
+                .then(copyModifier),
             contentAlignment = Alignment.CenterEnd,
         ) {
             AnimatedContent(

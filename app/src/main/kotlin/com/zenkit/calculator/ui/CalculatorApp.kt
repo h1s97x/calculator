@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -33,9 +34,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,7 +52,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -63,6 +71,17 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
     val c = LocalCalcColors.current
     // 提升到页面层：进入换算详情再返回时保留列表的滚动位置。
     val converterListScroll = rememberScrollState()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    // 一次性提示（复制反馈 / 删除撤销）：由状态驱动，自动消失或操作后回写 ViewModel。
+    LaunchedEffect(state.message?.id) {
+        val message = state.message ?: return@LaunchedEffect
+        snackbarHostState.showSnackbar(
+            message = message.text,
+            duration = SnackbarDuration.Short,
+        )
+        viewModel.dismissMessage(message.id)
+    }
 
     // 只注册一个返回处理器，按显示层级从高到低依次关闭：设置 > 换算详情 > 历史面板。
     val backAction = backActionFor(state.page, state.converterPage, state.showHistory)
@@ -78,6 +97,15 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
     Scaffold(
         containerColor = c.background,
         contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier
+                    .imePadding()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        },
     ) { padding ->
         // 以页面为目标态、以「分区」为 contentKey：基础/科学同一分区不做整页转场，
         // 同时保证转场时退出的旧页面仍按旧页面渲染（例如从科学页进设置，退出时不会闪成基础键盘）。

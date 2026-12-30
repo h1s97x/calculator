@@ -5,6 +5,7 @@ import com.zenkit.calculator.data.InMemoryHistoryStore
 import com.zenkit.calculator.data.InMemorySettingsStore
 import com.zenkit.calculator.data.SpeechAnnouncer
 import com.zenkit.calculator.data.SpeechStatus
+import com.zenkit.calculator.data.TextClipboard
 import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.ErrorCode
 import com.zenkit.calculator.domain.ExchangeRateFetcher
@@ -51,6 +52,15 @@ class CalculatorViewModelTest {
         override fun shutdown() = Unit
     }
 
+    private class RecordingClipboard(private val succeed: Boolean = true) : TextClipboard {
+        val copied = mutableListOf<String>()
+
+        override fun copy(text: String): Boolean {
+            if (succeed) copied += text
+            return succeed
+        }
+    }
+
     private val scopes = mutableListOf<CoroutineScope>()
 
     @AfterTest
@@ -64,6 +74,7 @@ class CalculatorViewModelTest {
         settings: InMemorySettingsStore = InMemorySettingsStore(),
         fetcher: ExchangeRateFetcher? = null,
         speech: SpeechAnnouncer = RecordingSpeech(),
+        clipboard: TextClipboard = RecordingClipboard(),
         clock: () -> Long = { 1_000L },
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): CalculatorViewModel {
@@ -74,6 +85,7 @@ class CalculatorViewModelTest {
             settingsStore = settings,
             rateFetcher = fetcher,
             speech = speech,
+            clipboard = clipboard,
             clock = clock,
             coroutineScope = scope,
             ioDispatcher = Dispatchers.Unconfined,
@@ -1043,6 +1055,65 @@ class CalculatorViewModelTest {
         assertEquals("", st.radixValues[10])
         // 未保存的历史面板状态仍按默认值加载
         assertFalse(st.showHistory)
+    }
+
+    // ---- 长按复制结果 ----
+
+    @Test
+    fun `copy result writes display value to clipboard and shows feedback`() {
+        val clipboard = RecordingClipboard()
+        val vm = createVm(clipboard = clipboard)
+        vm.press("1")
+        vm.press("+")
+        vm.press("2")
+        vm.press("=")
+        vm.press("×")
+        vm.press("2")
+
+        // 中间预览态同样可以复制当前显示值。
+        assertEquals("6", vm.state.value.display)
+        assertFalse(vm.state.value.evaluated)
+        vm.copyResult()
+        assertEquals(listOf("6"), clipboard.copied)
+        val message = vm.state.value.message
+        assertNotNull(message)
+        assertEquals("已复制结果", message.text)
+
+        // 按 id 关闭提示后清空；id 不匹配不会误清。
+        vm.dismissMessage(message.id + 1)
+        assertEquals(message, vm.state.value.message)
+        vm.dismissMessage(message.id)
+        assertNull(vm.state.value.message)
+
+        vm.press("=")
+        vm.copyResult()
+        assertEquals(listOf("6", "6"), clipboard.copied)
+        assertNotNull(vm.state.value.message)
+    }
+
+    @Test
+    fun `copy result skips error state and reports clipboard failure`() {
+        val clipboard = RecordingClipboard()
+        val vm = createVm(clipboard = clipboard)
+        vm.press("5")
+        vm.press("÷")
+        vm.press("0")
+        vm.press("=")
+        assertNotNull(vm.state.value.error)
+
+        // 错误态没有可复制的计算结果，不写剪贴板也不弹提示。
+        vm.copyResult()
+        assertTrue(clipboard.copied.isEmpty())
+        assertNull(vm.state.value.message)
+
+        // 剪贴板写入失败时给出失败提示。
+        val failing = RecordingClipboard(succeed = false)
+        val failingVm = createVm(clipboard = failing)
+        failingVm.press("2")
+        failingVm.press("=")
+        failingVm.copyResult()
+        assertTrue(failing.copied.isEmpty())
+        assertEquals("复制失败", failingVm.state.value.message?.text)
     }
 
     // ---- 历史记录单条删除 ----
