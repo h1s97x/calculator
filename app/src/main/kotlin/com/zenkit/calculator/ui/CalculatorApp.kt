@@ -37,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,11 +77,15 @@ fun CalculatorApp(viewModel: CalculatorViewModel) {
     // 一次性提示（复制反馈 / 删除撤销）：由状态驱动，自动消失或操作后回写 ViewModel。
     LaunchedEffect(state.message?.id) {
         val message = state.message ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(
+        val result = snackbarHostState.showSnackbar(
             message = message.text,
-            duration = SnackbarDuration.Short,
+            actionLabel = message.actionLabel,
+            duration = if (message.actionLabel == null) SnackbarDuration.Short else SnackbarDuration.Long,
         )
-        viewModel.dismissMessage(message.id)
+        when (result) {
+            SnackbarResult.ActionPerformed -> viewModel.performMessageAction(message.id)
+            SnackbarResult.Dismissed -> viewModel.dismissMessage(message.id)
+        }
     }
 
     // 只注册一个返回处理器，按显示层级从高到低依次关闭：设置 > 换算详情 > 历史面板。

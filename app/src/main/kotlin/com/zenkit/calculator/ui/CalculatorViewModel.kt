@@ -72,10 +72,15 @@ enum class ConverterPage(val title: String, val categoryId: String?) {
     RADIX("进制", null),
 }
 
+/** 一次性提示上的可执行动作。 */
+enum class MessageAction { UNDO_DELETE, }
+
 /** 一次性界面提示（复制反馈、删除撤销等），由界面层以 Snackbar 展示。 */
 data class UiMessage(
     val id: Long,
     val text: String,
+    val actionLabel: String? = null,
+    val action: MessageAction? = null,
 )
 
 data class CalculatorUiState(
@@ -487,6 +492,7 @@ class CalculatorViewModel(
 
     private var lastBackspaceSpeechAt: Long = Long.MIN_VALUE
     private var messageSeq: Long = 0L
+    private var pendingDeleted: HistoryRecord? = null
 
     /** 复制显示区当前结果到系统剪贴板，并通过 [CalculatorUiState.message] 提示成功或失败。 */
     fun copyResult() {
@@ -501,14 +507,30 @@ class CalculatorViewModel(
 
     /** 关闭指定 id 的提示；id 不匹配时忽略，避免旧提示的自动关闭误清新提示。 */
     fun dismissMessage(id: Long) {
-        _state.update { current ->
-            if (current.message?.id == id) current.copy(message = null) else current
+        val current = _state.value.message
+        if (current?.id != id) return
+        if (current.action == MessageAction.UNDO_DELETE) pendingDeleted = null
+        _state.update { it.copy(message = null) }
+    }
+
+    /** 执行提示上的动作（如撤销删除）；提示 id 不匹配时忽略。 */
+    fun performMessageAction(id: Long) {
+        val current = _state.value.message ?: return
+        if (current.id != id) return
+        when (current.action) {
+            MessageAction.UNDO_DELETE -> undoDelete()
+            null -> dismissMessage(id)
         }
     }
 
-    private fun showMessage(text: String) {
+    private fun showMessage(
+        text: String,
+        actionLabel: String? = null,
+        action: MessageAction? = null,
+    ) {
         messageSeq += 1
-        _state.update { it.copy(message = UiMessage(messageSeq, text)) }
+        if (action != MessageAction.UNDO_DELETE) pendingDeleted = null
+        _state.update { it.copy(message = UiMessage(messageSeq, text, actionLabel, action)) }
     }
 
     private fun nextAngle(current: Angle): Angle = when (current) {
@@ -562,12 +584,31 @@ class CalculatorViewModel(
     }
 
     fun clearHistory() {
-        _state.update { it.copy(historyQuery = "") }
+        pendingDeleted = null
+        _state.update {
+            val message = if (it.message?.action == MessageAction.UNDO_DELETE) null else it.message
+            it.copy(historyQuery = "", message = message)
+        }
         scope.launch { store.clear() }
     }
 
+    /** 删除单条历史，并在界面提示中提供一次「撤销」机会；重复删除不存在的记录会被忽略。 */
     fun deleteHistory(record: HistoryRecord) {
+        val exists = record.id != 0L && _state.value.history.any { it.id == record.id }
+        if (!exists) return
+        pendingDeleted = record
         scope.launch { store.remove(record) }
+        showMessage("已删除记录", actionLabel = "撤销", action = MessageAction.UNDO_DELETE)
+    }
+
+    /** 撤销最近一次单条删除：恢复原记录（保留 id、时间戳与排序位置）。 */
+    fun undoDelete() {
+        val record = pendingDeleted ?: return
+        pendingDeleted = null
+        _state.update {
+            if (it.message?.action == MessageAction.UNDO_DELETE) it.copy(message = null) else it
+        }
+        scope.launch { store.restore(record) }
     }
 
     fun replay(record: HistoryRecord) {

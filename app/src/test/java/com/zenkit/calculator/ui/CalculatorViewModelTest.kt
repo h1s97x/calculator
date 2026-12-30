@@ -1153,6 +1153,121 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun `delete history offers undo and restores record in original position`() {
+        val store = InMemoryHistoryStore()
+        var now = 1_000L
+        val vm = createVm(store = store, clock = { now })
+        fun eval(vararg keys: String) {
+            keys.forEach { vm.press(it) }
+            now += 1_000L
+        }
+        eval("1", "+", "2", "=")
+        eval("3", "×", "4", "=")
+        eval("5", "+", "6", "=")
+
+        val before = vm.state.value.history
+        assertEquals(listOf("5+6", "3×4", "1+2"), before.map { it.expression })
+        val target = before[1]
+        vm.deleteHistory(target)
+        assertEquals(listOf("5+6", "1+2"), vm.state.value.history.map { it.expression })
+        assertEquals(2, store.snapshot.size)
+
+        val message = vm.state.value.message
+        assertNotNull(message)
+        assertEquals("已删除记录", message.text)
+        assertEquals("撤销", message.actionLabel)
+        assertEquals(MessageAction.UNDO_DELETE, message.action)
+
+        // 过期的提示 id 不会误触发撤销。
+        vm.performMessageAction(message.id + 1)
+        assertEquals(listOf("5+6", "1+2"), vm.state.value.history.map { it.expression })
+
+        vm.performMessageAction(message.id)
+        assertNull(vm.state.value.message)
+        // 撤销后恢复原 id、时间戳与排序位置。
+        assertEquals(before, vm.state.value.history)
+        assertEquals(before, store.snapshot)
+    }
+
+    @Test
+    fun `dismissing delete snackbar or any new message cancels undo`() {
+        val store = InMemoryHistoryStore()
+        val vm = createVm(store = store)
+        vm.press("1")
+        vm.press("+")
+        vm.press("2")
+        vm.press("=")
+        vm.press("3")
+        vm.press("×")
+        vm.press("4")
+        vm.press("=")
+
+        val first = vm.state.value.history.first()
+        vm.deleteHistory(first)
+        val message = vm.state.value.message
+        assertNotNull(message)
+        vm.dismissMessage(message.id)
+        assertNull(vm.state.value.message)
+        // 提示关闭后待撤销记录已丢弃，再调用撤销不会恢复。
+        vm.undoDelete()
+        assertEquals(listOf("1+2"), vm.state.value.history.map { it.expression })
+
+        // 删除后出现新提示（例如复制结果）会覆盖撤销入口，也不再保留待撤销记录。
+        val remaining = vm.state.value.history.first()
+        vm.deleteHistory(remaining)
+        assertNotNull(vm.state.value.message?.action)
+        vm.copyResult()
+        val copyMessage = vm.state.value.message
+        assertEquals("已复制结果", copyMessage?.text)
+        assertNull(copyMessage?.actionLabel)
+        vm.undoDelete()
+        assertTrue(store.snapshot.isEmpty())
+    }
+
+    @Test
+    fun `second delete replaces pending undo and clear history cancels undo`() {
+        val store = InMemoryHistoryStore()
+        val vm = createVm(store = store)
+        vm.press("1")
+        vm.press("+")
+        vm.press("2")
+        vm.press("=")
+        vm.press("3")
+        vm.press("×")
+        vm.press("4")
+        vm.press("=")
+        vm.press("5")
+        vm.press("+")
+        vm.press("6")
+        vm.press("=")
+        assertEquals(listOf("5+6", "3×4", "1+2"), vm.state.value.history.map { it.expression })
+
+        val newest = vm.state.value.history[0]
+        val middle = vm.state.value.history[1]
+        vm.deleteHistory(newest)
+        val firstMessage = vm.state.value.message
+        vm.deleteHistory(middle)
+        val secondMessage = vm.state.value.message
+        assertNotNull(firstMessage)
+        assertNotNull(secondMessage)
+        assertTrue(firstMessage.id != secondMessage.id)
+
+        // 只能撤销最近一次删除。
+        vm.undoDelete()
+        assertEquals(listOf("3×4", "1+2"), vm.state.value.history.map { it.expression })
+        assertEquals(listOf("3×4", "1+2"), store.snapshot.map { it.expression })
+
+        // 清空历史会同时取消未完成的撤销。
+        vm.deleteHistory(vm.state.value.history.first())
+        assertNotNull(vm.state.value.message?.action)
+        vm.clearHistory()
+        assertNull(vm.state.value.message)
+        vm.undoDelete()
+        assertTrue(vm.state.value.history.isEmpty())
+        assertTrue(store.snapshot.isEmpty())
+    }
+
+    @Test
     fun `swap exchange drops invalid source text and recomputes from target`() {
         val vm = createVm()
         vm.openConverterPage(ConverterPage.EXCHANGE)

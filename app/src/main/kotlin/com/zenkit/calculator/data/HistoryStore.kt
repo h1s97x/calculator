@@ -74,6 +74,9 @@ interface HistoryStore {
     /** 删除单条记录：按 [HistoryRecord.id] 匹配，id 为 0 时忽略。 */
     suspend fun remove(record: HistoryRecord)
 
+    /** 恢复被删除的记录（用于撤销删除）：保留原 id 与时间戳，按原排序位置放回。 */
+    suspend fun restore(record: HistoryRecord)
+
     suspend fun clear()
 }
 
@@ -111,6 +114,11 @@ class RoomHistoryStore(private val dao: HistoryDao) : HistoryStore {
         if (record.id != 0L) dao.deleteById(record.id)
     }
 
+    override suspend fun restore(record: HistoryRecord) {
+        // 记录已从表中删除，按原 id 重新插入即可回到原排序位置（查询按 timestamp DESC, id DESC）。
+        add(record)
+    }
+
     override suspend fun clear() {
         dao.clear()
     }
@@ -133,6 +141,15 @@ class InMemoryHistoryStore : HistoryStore {
     override suspend fun remove(record: HistoryRecord) {
         if (record.id == 0L) return
         state.value = state.value.filterNot { it.id == record.id }
+    }
+
+    override suspend fun restore(record: HistoryRecord) {
+        val id = if (record.id != 0L) record.id else ++nextId
+        if (id > nextId) nextId = id
+        val restored = record.copy(id = id)
+        state.value = (state.value.filterNot { it.id == id } + restored)
+            .sortedWith(compareByDescending<HistoryRecord> { it.timestamp }.thenByDescending { it.id })
+            .take(HistoryRules.LIMIT)
     }
 
     override suspend fun clear() {
