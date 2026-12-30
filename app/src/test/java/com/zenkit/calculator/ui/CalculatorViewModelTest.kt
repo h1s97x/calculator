@@ -1368,4 +1368,95 @@ class CalculatorViewModelTest {
         assertEquals(3, store.snapshot.size)
         assertEquals("8+3", store.snapshot.first().expression)
     }
+
+    // ---- 历史搜索与编辑 ----
+
+    @Test
+    fun `history search filters visible records and resets on close or clear`() {
+        val vm = createVm()
+        vm.press("1")
+        vm.press("2")
+        vm.press("+")
+        vm.press("8")
+        vm.press("=")
+        vm.press("2")
+        vm.press("×")
+        vm.press("7")
+        vm.press("=")
+        assertEquals(listOf("2×7", "12+8"), vm.state.value.history.map { it.expression })
+
+        vm.toggleHistory()
+        vm.setHistoryQuery("12")
+        assertEquals(listOf("12+8"), vm.state.value.visibleHistory.map { it.expression })
+        assertEquals(2, vm.state.value.history.size)
+
+        vm.setHistoryQuery("14")
+        assertEquals(listOf("2×7"), vm.state.value.visibleHistory.map { it.expression })
+
+        vm.setHistoryQuery("NOPE")
+        assertTrue(vm.state.value.visibleHistory.isEmpty())
+        assertEquals(2, vm.state.value.history.size)
+
+        // 关闭历史面板会清空搜索关键字，下次打开看到完整列表。
+        vm.toggleHistory()
+        assertEquals("", vm.state.value.historyQuery)
+        vm.toggleHistory()
+        assertEquals(2, vm.state.value.visibleHistory.size)
+
+        vm.setHistoryQuery("12")
+        vm.clearHistory()
+        assertEquals("", vm.state.value.historyQuery)
+        assertTrue(vm.state.value.history.isEmpty())
+        assertTrue(vm.state.value.visibleHistory.isEmpty())
+    }
+
+    @Test
+    fun `edit history loads editable expression without adding a record`() {
+        val store = InMemoryHistoryStore()
+        val vm = createVm(store = store)
+        vm.press("2")
+        vm.press("+")
+        vm.press("3")
+        vm.press("=")
+        val record = vm.state.value.history.first()
+
+        vm.toggleHistory()
+        vm.setHistoryQuery("2+")
+        vm.editHistory(record)
+
+        val st = vm.state.value
+        assertFalse(st.showHistory)
+        assertEquals("", st.historyQuery)
+        assertEquals(AppPage.BASIC, st.page)
+        assertEquals("2+3", st.expression)
+        assertEquals("2+3", st.expressionLine)
+        assertEquals("5", st.display)
+        assertFalse(st.evaluated)
+        assertNull(st.error)
+        assertEquals(1, store.snapshot.size)
+
+        vm.press("×")
+        vm.press("4")
+        assertEquals("2+3×4", vm.state.value.expression)
+        assertEquals("14", vm.state.value.display)
+        assertFalse(vm.state.value.evaluated)
+    }
+
+    @Test
+    fun `edit history restores scientific mode angle and saved search query`() {
+        val handle = SavedStateHandle()
+        val vm = createVm(savedStateHandle = handle)
+        vm.toggleHistory()
+        vm.setHistoryQuery("sin")
+        val restored = createVm(savedStateHandle = copySavedState(handle))
+        assertTrue(restored.state.value.showHistory)
+        assertEquals("sin", restored.state.value.historyQuery)
+
+        restored.editHistory(HistoryRecord("sin(30)", "0.5", Mode.SCIENTIFIC, Angle.RAD, 1L))
+        assertEquals(AppPage.SCIENTIFIC, restored.state.value.page)
+        assertEquals(Mode.SCIENTIFIC, restored.state.value.mode)
+        assertEquals(Angle.RAD, restored.state.value.angle)
+        assertEquals("sin(30)", restored.state.value.expression)
+        assertFalse(restored.state.value.evaluated)
+    }
 }

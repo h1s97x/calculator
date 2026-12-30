@@ -53,6 +53,21 @@ class HistoryRulesTest {
     }
 
     @Test
+    fun `filter matches expression or value ignoring case and surrounding spaces`() {
+        val records = listOf(
+            HistoryRecord("sin(30)", "0.5", Mode.SCIENTIFIC, Angle.DEG, 3L),
+            HistoryRecord("12+8", "20", Mode.STANDARD, Angle.DEG, 2L),
+            HistoryRecord("sqrt(9)", "3", Mode.SCIENTIFIC, Angle.DEG, 1L),
+        )
+        assertEquals(records, HistoryRules.filter(records, ""))
+        assertEquals(records, HistoryRules.filter(records, "   "))
+        assertEquals(listOf("sin(30)", "sqrt(9)"), HistoryRules.filter(records, "S").map { it.expression })
+        assertEquals(listOf("12+8"), HistoryRules.filter(records, " 20 ").map { it.expression })
+        assertEquals(listOf("sqrt(9)"), HistoryRules.filter(records, "sqrt").map { it.expression })
+        assertTrue(HistoryRules.filter(records, "missing").isEmpty())
+    }
+
+    @Test
     fun `mode and angle keys round trip`() {
         for (m in Mode.entries) {
             assertEquals(m, HistoryRules.normalizeMode(HistoryRules.modeKey(m)))

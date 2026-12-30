@@ -287,6 +287,13 @@ class CalculatorSession(
         }
     }
 
+    /** 回填一条历史记录为可继续编辑的表达式：恢复模式与角度，但不求值、不写历史。 */
+    fun edit(record: HistoryRecord) {
+        angle = record.angle
+        mode = record.mode
+        replaceExpression(record.expression)
+    }
+
     fun changeMode(newMode: Mode) {
         // §4：模式切换不清空表达式、结果、错误态、角度单位或历史。
         mode = newMode

@@ -31,6 +31,15 @@ object HistoryRules {
         return next
     }
 
+    /** 按关键字过滤历史：匹配表达式或结果（忽略大小写与首尾空白）；空关键字返回全部。 */
+    fun filter(records: List<HistoryRecord>, query: String): List<HistoryRecord> {
+        val q = query.trim()
+        if (q.isEmpty()) return records
+        return records.filter { r ->
+            r.expression.contains(q, ignoreCase = true) || r.value.contains(q, ignoreCase = true)
+        }
+    }
+
     fun normalizeMode(raw: String?): Mode? = when (raw?.lowercase()) {
         "standard" -> Mode.STANDARD
         "scientific" -> Mode.SCIENTIFIC

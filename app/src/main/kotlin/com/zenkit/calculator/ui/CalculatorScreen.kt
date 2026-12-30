@@ -36,8 +36,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +59,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -71,6 +74,7 @@ import com.zenkit.calculator.domain.Mode
 import com.zenkit.calculator.domain.ScientificKeypad
 import com.zenkit.calculator.ui.components.CalcCard
 import com.zenkit.calculator.ui.components.PressableSurface
+import com.zenkit.calculator.ui.components.calcFieldColors
 import com.zenkit.calculator.ui.components.rememberHaptics
 import com.zenkit.calculator.ui.theme.LocalCalcColors
 import java.text.SimpleDateFormat
@@ -185,8 +189,12 @@ fun CalculatorScreen(
             ) { showHistory ->
                 if (showHistory) {
                     HistoryPanel(
-                        history = state.history,
+                        history = state.visibleHistory,
+                        totalCount = state.history.size,
+                        query = state.historyQuery,
+                        onQueryChange = { viewModel.setHistoryQuery(it) },
                         onReplay = { viewModel.replay(it) },
+                        onEdit = { viewModel.editHistory(it) },
                         onDelete = { viewModel.deleteHistory(it) },
                         onClear = { viewModel.clearHistory() },
                         modifier = Modifier.fillMaxSize(),
@@ -561,7 +569,11 @@ private fun keyAccessibilityLabel(key: CalcKey): String = when (key.press) {
 @Composable
 private fun HistoryPanel(
     history: List<HistoryRecord>,
+    totalCount: Int,
+    query: String,
+    onQueryChange: (String) -> Unit,
     onReplay: (HistoryRecord) -> Unit,
+    onEdit: (HistoryRecord) -> Unit,
     onDelete: (HistoryRecord) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
@@ -589,13 +601,17 @@ private fun HistoryPanel(
                         color = c.digitContent,
                     )
                     Text(
-                        text = if (history.isEmpty()) "算完后会自动保存在这里" else "点按可回填，右侧按钮可单条删除",
+                        text = when {
+                            totalCount == 0 -> "算完后会自动保存在这里"
+                            query.isNotBlank() && history.isEmpty() -> "没有匹配的记录"
+                            else -> "点按回填结果，编可改原式，删可删除"
+                        },
                         fontSize = 12.sp,
                         color = c.mutedText,
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
-                if (history.isNotEmpty()) {
+                if (totalCount > 0) {
                     PressableSurface(
                         onClick = {
                             haptics.select()
@@ -617,7 +633,46 @@ private fun HistoryPanel(
                     }
                 }
             }
-            if (history.isEmpty()) {
+            if (totalCount > 0) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 2.dp),
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    placeholder = {
+                        Text("搜索表达式或结果", fontSize = 14.sp, color = c.faintText)
+                    },
+                    leadingIcon = {
+                        Text("搜", fontSize = 12.sp, color = c.mutedText)
+                    },
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            PressableSurface(
+                                onClick = { onQueryChange("") },
+                                modifier = Modifier.size(30.dp),
+                                shape = CircleShape,
+                                color = c.cardAlt,
+                                pressedColor = c.divider,
+                                pressedScale = 0.9f,
+                                onClickLabel = "清除搜索关键字",
+                            ) {
+                                Box(modifier = Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                    Text("×", fontSize = 16.sp, color = c.mutedText)
+                                }
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    textStyle = TextStyle(fontSize = 14.sp, color = c.digitContent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    colors = calcFieldColors(),
+                )
+            }
+            if (totalCount == 0) {
                 Box(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.Center,
@@ -651,10 +706,30 @@ private fun HistoryPanel(
                         )
                     }
                 }
+            } else if (history.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "没有匹配的记录",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = c.mutedText,
+                        )
+                        Text(
+                            text = "换个关键字试试，或清除搜索",
+                            modifier = Modifier.padding(top = 4.dp, bottom = 24.dp),
+                            fontSize = 12.sp,
+                            color = c.faintText,
+                        )
+                    }
+                }
             } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     itemsIndexed(
@@ -664,6 +739,7 @@ private fun HistoryPanel(
                         HistoryRow(
                             record = record,
                             onClick = { onReplay(record) },
+                            onEdit = { onEdit(record) },
                             onDelete = { onDelete(record) },
                             modifier = Modifier.animateItem(),
                         )
@@ -721,6 +797,7 @@ private fun HistoryPanel(
 private fun HistoryRow(
     record: HistoryRecord,
     onClick: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -769,7 +846,33 @@ private fun HistoryRow(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
+        PressableSurface(
+            onClick = onEdit,
+            modifier = Modifier
+                .size(40.dp)
+                .semantics {
+                    contentDescription = "编辑记录 ${record.expression} 等于 ${record.value}"
+                },
+            shape = CircleShape,
+            color = c.cardAlt,
+            pressedColor = c.divider,
+            pressedScale = 0.9f,
+            onClickLabel = "编辑这条记录",
+        ) {
+            Box(
+                modifier = Modifier.size(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "编",
+                    color = c.onAccentSoft,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
         PressableSurface(
             onClick = onDelete,
             modifier = Modifier

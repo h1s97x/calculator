@@ -20,6 +20,7 @@ import com.zenkit.calculator.domain.ExchangeRateFetcher
 import com.zenkit.calculator.domain.ExchangeRateRepository
 import com.zenkit.calculator.domain.ExchangeRateTable
 import com.zenkit.calculator.domain.HistoryRecord
+import com.zenkit.calculator.domain.HistoryRules
 import com.zenkit.calculator.domain.Mode
 import com.zenkit.calculator.domain.MortgageCalculator
 import com.zenkit.calculator.domain.RefreshOutcome
@@ -80,6 +81,8 @@ data class CalculatorUiState(
     val mode: Mode = Mode.STANDARD,
     val angle: Angle = Angle.DEG,
     val history: List<HistoryRecord> = emptyList(),
+    /** 历史搜索关键字，实时过滤 [visibleHistory]。 */
+    val historyQuery: String = "",
     val showHistory: Boolean = false,
     /** 显示区上方是否展开最近几条历史（顶栏左侧圆按钮控制）。 */
     val recentHistoryExpanded: Boolean = true,
@@ -119,7 +122,11 @@ data class CalculatorUiState(
     val fxRateDrafts: Map<String, String> = emptyMap(),
     val fxRefreshing: Boolean = false,
     val fxMessage: String? = null,
-)
+) {
+    /** 按关键字过滤后的历史列表；搜索只影响展示，不改变底层存储的 200 条记录。 */
+    val visibleHistory: List<HistoryRecord>
+        get() = HistoryRules.filter(history, historyQuery)
+}
 
 class CalculatorViewModel(
     private val store: HistoryStore,
@@ -280,6 +287,7 @@ class CalculatorViewModel(
             page = page,
             converterPage = converterPage,
             showHistory = savedStateHandle.get<Boolean>(KEY_SHOW_HISTORY) ?: st.showHistory,
+            historyQuery = savedStateHandle.get<String>(KEY_HISTORY_QUERY) ?: st.historyQuery,
             recentHistoryExpanded = savedStateHandle.get<Boolean>(KEY_RECENT_EXPANDED)
                 ?: st.recentHistoryExpanded,
             inv = savedStateHandle.get<Boolean>(KEY_INV) ?: st.inv,
@@ -317,6 +325,7 @@ class CalculatorViewModel(
         savedStateHandle[KEY_CONVERTER_PAGE] = st.converterPage?.name.orEmpty()
         savedStateHandle[KEY_SETTINGS_RETURN_PAGE] = settingsReturnPage.name
         savedStateHandle[KEY_SHOW_HISTORY] = st.showHistory
+        savedStateHandle[KEY_HISTORY_QUERY] = st.historyQuery
         savedStateHandle[KEY_RECENT_EXPANDED] = st.recentHistoryExpanded
         savedStateHandle[KEY_INV] = st.inv
         savedStateHandle[KEY_UNIT_CATEGORY] = st.unitCategoryId
@@ -428,10 +437,10 @@ class CalculatorViewModel(
             AppPage.BASIC, AppPage.SCIENTIFIC -> {
                 session.changeMode(if (page == AppPage.BASIC) Mode.STANDARD else Mode.SCIENTIFIC)
                 pushState()
-                _state.update { it.copy(page = page, showHistory = false) }
+                _state.update { it.copy(page = page, showHistory = false, historyQuery = "") }
             }
             AppPage.CONVERTER -> _state.update {
-                it.copy(page = AppPage.CONVERTER, converterPage = null, showHistory = false)
+                it.copy(page = AppPage.CONVERTER, converterPage = null, showHistory = false, historyQuery = "")
             }
             AppPage.SETTINGS -> openSettings()
         }
@@ -441,7 +450,7 @@ class CalculatorViewModel(
     fun openSettings() {
         val current = _state.value.page
         if (current != AppPage.SETTINGS) settingsReturnPage = current
-        _state.update { it.copy(page = AppPage.SETTINGS, showHistory = false) }
+        _state.update { it.copy(page = AppPage.SETTINGS, showHistory = false, historyQuery = "") }
     }
 
     fun closeSettings() {
@@ -450,7 +459,17 @@ class CalculatorViewModel(
     }
 
     fun toggleHistory() {
-        _state.update { it.copy(showHistory = !it.showHistory) }
+        _state.update {
+            if (it.showHistory) {
+                it.copy(showHistory = false, historyQuery = "")
+            } else {
+                it.copy(showHistory = true)
+            }
+        }
+    }
+
+    fun setHistoryQuery(query: String) {
+        _state.update { it.copy(historyQuery = query) }
     }
 
     fun toggleRecentHistory() {
@@ -458,6 +477,7 @@ class CalculatorViewModel(
     }
 
     fun clearHistory() {
+        _state.update { it.copy(historyQuery = "") }
         scope.launch { store.clear() }
     }
 
@@ -469,7 +489,15 @@ class CalculatorViewModel(
         session.replay(record)
         pushState(errorAttempt = true)
         val page = if (session.mode == Mode.SCIENTIFIC) AppPage.SCIENTIFIC else AppPage.BASIC
-        _state.update { it.copy(showHistory = false, page = page) }
+        _state.update { it.copy(showHistory = false, historyQuery = "", page = page) }
+    }
+
+    /** 编辑回填：把历史表达式载入输入区继续修改，而不是直接展示上次结果。 */
+    fun editHistory(record: HistoryRecord) {
+        session.edit(record)
+        pushState()
+        val page = if (session.mode == Mode.SCIENTIFIC) AppPage.SCIENTIFIC else AppPage.BASIC
+        _state.update { it.copy(showHistory = false, historyQuery = "", page = page) }
     }
 
     // ---- 设置 / 语音 ----
@@ -958,6 +986,7 @@ class CalculatorViewModel(
         internal const val KEY_CONVERTER_PAGE = "converter_page"
         internal const val KEY_SETTINGS_RETURN_PAGE = "settings_return_page"
         internal const val KEY_SHOW_HISTORY = "show_history"
+        internal const val KEY_HISTORY_QUERY = "history_query"
         internal const val KEY_RECENT_EXPANDED = "recent_history_expanded"
         internal const val KEY_INV = "inv"
         internal const val KEY_UNIT_CATEGORY = "unit_category"

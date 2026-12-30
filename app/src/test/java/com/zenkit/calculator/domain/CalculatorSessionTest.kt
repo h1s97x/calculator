@@ -483,4 +483,26 @@ class CalculatorSessionTest {
         assertEquals("5", fallback.value)
         assertEquals("2+3", fallback.expression)
     }
+
+    @Test
+    fun `edit loads expression editable without evaluating or writing history`() {
+        val s = sessionWith(listOf("2", "+", "3", "="))
+        assertEquals(1, s.history.size)
+
+        s.edit(HistoryRecord("sin(30)", "0.5", Mode.SCIENTIFIC, Angle.DEG, 2L))
+        assertEquals("sin(30)", s.expression)
+        assertEquals(Mode.SCIENTIFIC, s.mode)
+        assertEquals(Angle.DEG, s.angle)
+        assertTrue(!s.evaluated)
+        assertNull(s.error)
+        assertNull(s.lastResult)
+        assertNull(s.lastExpr)
+        assertEquals(1, s.history.size)
+
+        s.press("+")
+        s.press("1")
+        assertEquals("sin(30)+1", s.expression)
+        assertEquals("1.5", s.preview)
+        assertTrue(!s.evaluated)
+    }
 }
