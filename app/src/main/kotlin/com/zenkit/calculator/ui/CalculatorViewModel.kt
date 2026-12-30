@@ -9,6 +9,7 @@ import com.zenkit.calculator.data.NoopSpeechAnnouncer
 import com.zenkit.calculator.data.SettingsStore
 import com.zenkit.calculator.data.SpeechAnnouncer
 import com.zenkit.calculator.data.SpeechStatus
+import com.zenkit.calculator.data.isUnavailable
 import com.zenkit.calculator.domain.Angle
 import com.zenkit.calculator.domain.BaseConverter
 import com.zenkit.calculator.domain.CalculatorSession
@@ -463,7 +464,7 @@ class CalculatorViewModel(
     // ---- 设置 / 语音 ----
 
     fun setVoiceEnabled(enabled: Boolean) {
-        if (enabled && isSpeechUnavailable(_state.value.speechStatus)) {
+        if (enabled && _state.value.speechStatus.isUnavailable) {
             // 系统缺少中文语音数据或引擎：不打开开关，改为引导下载语音包。
             _state.update { it.copy(showSpeechUnavailableDialog = true) }
             return
@@ -488,7 +489,7 @@ class CalculatorViewModel(
     }
 
     private fun onSpeechStatusChanged(status: SpeechStatus) {
-        val unavailable = isSpeechUnavailable(status)
+        val unavailable = status.isUnavailable
         val wasEnabled = _state.value.voiceEnabled
         if (unavailable && wasEnabled) {
             settingsStore.setVoiceEnabled(false)
@@ -506,9 +507,6 @@ class CalculatorViewModel(
             )
         }
     }
-
-    private fun isSpeechUnavailable(status: SpeechStatus): Boolean =
-        status == SpeechStatus.ENGINE_MISSING || status == SpeechStatus.LANGUAGE_MISSING
 
     /** 换算页结果播报：语音关闭或没有有效结果时保持静默。 */
     private fun speakConversion(text: String?) {

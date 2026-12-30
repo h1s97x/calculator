@@ -341,6 +341,30 @@ class CalculatorViewModelTest {
     }
 
     @Test
+    fun `speech failure blocks voice enable and disables active voice`() {
+        val settings = InMemorySettingsStore()
+        val speech = RecordingSpeech(initialStatus = SpeechStatus.FAILED)
+        val vm = createVm(settings = settings, speech = speech)
+        assertEquals(SpeechStatus.FAILED, vm.state.value.speechStatus)
+        vm.setVoiceEnabled(true)
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertTrue(vm.state.value.showSpeechUnavailableDialog)
+        assertTrue(speech.spoken.isEmpty())
+
+        vm.dismissSpeechUnavailableDialog()
+        speech.status.value = SpeechStatus.READY
+        vm.setVoiceEnabled(true)
+        assertTrue(vm.state.value.voiceEnabled)
+        speech.status.value = SpeechStatus.FAILED
+        assertFalse(vm.state.value.voiceEnabled)
+        assertFalse(settings.isVoiceEnabled())
+        assertEquals(SpeechStatus.FAILED, vm.state.value.speechStatus)
+        assertTrue(vm.state.value.showSpeechUnavailableDialog)
+        assertEquals(1, speech.stopCount)
+    }
+
+    @Test
     fun `refresh speech status delegates to announcer`() {
         val speech = RecordingSpeech()
         val vm = createVm(speech = speech)

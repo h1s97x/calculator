@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zenkit.calculator.BuildConfig
 import com.zenkit.calculator.data.SpeechStatus
+import com.zenkit.calculator.data.isUnavailable
 import com.zenkit.calculator.data.openSystemTtsSettings
 import com.zenkit.calculator.ui.components.CalcCard
 import com.zenkit.calculator.ui.components.ChevronLeftIcon
@@ -130,14 +131,25 @@ fun SettingsScreen(
     }
 
     if (state.showSpeechUnavailableDialog) {
-        SpeechUnavailableDialog(onDismiss = { viewModel.dismissSpeechUnavailableDialog() })
+        SpeechUnavailableDialog(
+            speechStatus = state.speechStatus,
+            onDismiss = { viewModel.dismissSpeechUnavailableDialog() },
+        )
     }
 }
 
 @Composable
-private fun SpeechUnavailableDialog(onDismiss: () -> Unit) {
+private fun SpeechUnavailableDialog(speechStatus: SpeechStatus, onDismiss: () -> Unit) {
     val c = LocalCalcColors.current
     val context = LocalContext.current
+    val message = when (speechStatus) {
+        SpeechStatus.ENGINE_MISSING ->
+            "没有检测到可用的系统语音引擎，暂时无法播报。请先在系统设置中启用或安装文字转语音引擎，完成后返回即可重新开启。"
+        SpeechStatus.FAILED ->
+            "系统语音引擎初始化或播报失败，暂时无法播报。请检查系统文字转语音设置（引擎与中文语音包）后返回重试。"
+        else ->
+            "没有检测到可用的中文语音数据，暂时无法播报。请先下载系统语音包（约 17MB），安装后返回即可开启语音播报。"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = c.card,
@@ -153,7 +165,7 @@ private fun SpeechUnavailableDialog(onDismiss: () -> Unit) {
         },
         text = {
             Text(
-                text = "没有检测到可用的中文语音数据，暂时无法播报。请先下载系统语音包（约 17MB），安装后返回即可开启语音播报。",
+                text = message,
                 fontSize = 14.sp,
                 lineHeight = 20.sp,
             )
@@ -229,13 +241,17 @@ private fun VoiceCard(
                         }
                     }
                 }
-                val unavailable = speechStatus == SpeechStatus.ENGINE_MISSING ||
-                    speechStatus == SpeechStatus.LANGUAGE_MISSING
+                val unavailable = speechStatus.isUnavailable
                 Text(
-                    text = if (unavailable) {
-                        "当前系统缺少中文语音数据，开启前需先下载安装语音包。"
-                    } else {
-                        "实时播报计算器按键与结果，以及换算页的换算结果；使用系统离线文字转语音引擎，开启时会立即朗读一句提示。"
+                    text = when {
+                        speechStatus == SpeechStatus.ENGINE_MISSING ->
+                            "当前系统缺少可用的语音引擎，开启前需先在系统设置中启用或安装。"
+                        speechStatus == SpeechStatus.LANGUAGE_MISSING ->
+                            "当前系统缺少中文语音数据，开启前需先下载安装语音包。"
+                        speechStatus == SpeechStatus.FAILED ->
+                            "系统语音引擎初始化或播报失败，请检查系统文字转语音设置后重试。"
+                        else ->
+                            "实时播报计算器按键与结果，以及换算页的换算结果；使用系统离线文字转语音引擎，开启时会立即朗读一句提示。"
                     },
                     modifier = Modifier.padding(top = 6.dp),
                     color = if (unavailable) c.error else c.mutedText,

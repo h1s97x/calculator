@@ -2,8 +2,12 @@ package com.zenkit.calculator.data
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,12 +21,21 @@ enum class SpeechStatus {
     /** 引擎可用且中文语音数据就绪。 */
     READY,
 
-    /** 未找到可用的系统语音引擎。 */
+    /** 未找到可用的系统语音引擎，或引擎初始化超时。 */
     ENGINE_MISSING,
 
     /** 引擎存在，但缺少中文语音数据（需下载语音包）。 */
     LANGUAGE_MISSING,
+
+    /** 引擎与语音数据就绪，但播报调用或合成过程失败。 */
+    FAILED,
 }
+
+/** 语音不可用（缺引擎 / 缺中文语音数据 / 初始化或播报失败），需拦截开启并引导处理。 */
+val SpeechStatus.isUnavailable: Boolean
+    get() = this == SpeechStatus.ENGINE_MISSING ||
+        this == SpeechStatus.LANGUAGE_MISSING ||
+        this == SpeechStatus.FAILED
 
 /** 语音播报抽象，便于 ViewModel 与系统 TextToSpeech 解耦。 */
 interface SpeechAnnouncer {
@@ -48,111 +61,228 @@ object NoopSpeechAnnouncer : SpeechAnnouncer {
 /**
  * 系统 TextToSpeech 实现（离线中文播报，不访问网络）。
  * 初始化后检测引擎与中文语音数据是否就绪，并在 [status] 中如实上报，
- * 避免缺少语音包时开关打开却静默无声。
+ * 避免缺少语音包或引擎绑定失败时开关打开却静默无声。
+ *
+ * 真机容错：
+ * - 默认引擎初始化失败或超时（5 秒）时，依次尝试系统内其它已安装的 TTS 引擎；
+ * - 任一引擎缺少中文数据时继续尝试下一个，全部尝试完仍不可用再上报 [SpeechStatus.LANGUAGE_MISSING]；
+ * - 监听播报进度，[TextToSpeech.speak] 返回错误或合成回调失败时上报 [SpeechStatus.FAILED]，不静默。
  */
-class AndroidSpeechAnnouncer(context: Context) : SpeechAnnouncer, TextToSpeech.OnInitListener {
+class AndroidSpeechAnnouncer(context: Context) : SpeechAnnouncer {
 
     private val appContext: Context = context.applicationContext
+    private val handler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
-    private var initialized: Boolean = false
+    private var generation: Int = 0
     private var ready: Boolean = false
     private var pendingText: String? = null
+    private var utteranceSeq: Int = 0
+    private val triedEngines = mutableSetOf<String?>()
+    private var sawEngineWithoutChinese: Boolean = false
     private val _status = MutableStateFlow(SpeechStatus.INITIALIZING)
     override val status: StateFlow<SpeechStatus> = _status.asStateFlow()
 
+    private val initTimeout = Runnable {
+        if (!ready && _status.value == SpeechStatus.INITIALIZING) {
+            // 某些真机引擎长时间不回调 onInit：按本次引擎初始化失败处理，继续尝试后备引擎。
+            advanceToNextEngine()
+        }
+    }
+
     init {
-        // 构造函数抛异常时按引擎缺失处理，避免状态停留在初始化中导致按键静默无反馈。
-        tts = runCatching { TextToSpeech(appContext, this) }.getOrNull()
-        if (tts == null) _status.value = SpeechStatus.ENGINE_MISSING
+        bindEngine(null)
     }
 
-    override fun onInit(status: Int) {
-        if (status != TextToSpeech.SUCCESS) {
-            initialized = false
-            ready = false
-            pendingText = null
-            _status.value = SpeechStatus.ENGINE_MISSING
+    /** 绑定指定包名的引擎；[enginePackage] 为 null 表示系统默认引擎。 */
+    private fun bindEngine(enginePackage: String?) {
+        generation += 1
+        val gen = generation
+        triedEngines += enginePackage
+        releaseEngine()
+        _status.value = SpeechStatus.INITIALIZING
+        handler.removeCallbacks(initTimeout)
+        handler.postDelayed(initTimeout, INIT_TIMEOUT_MS)
+        // 构造函数抛异常时按引擎不可用处理，继续尝试后备引擎，避免停留在初始化中导致按键静默无反馈。
+        val created = runCatching {
+            val listener = TextToSpeech.OnInitListener { status -> handleInit(gen, status) }
+            if (enginePackage == null) {
+                TextToSpeech(appContext, listener)
+            } else {
+                TextToSpeech(appContext, listener, enginePackage)
+            }
+        }.getOrNull()
+        if (created == null) {
+            handler.removeCallbacks(initTimeout)
+            if (gen == generation) advanceToNextEngine()
             return
         }
-        initialized = true
-        applyChineseLanguage()
+        tts = created
     }
 
-    private fun applyChineseLanguage() {
+    private fun handleInit(gen: Int, status: Int) {
+        if (gen != generation) return
+        handler.removeCallbacks(initTimeout)
+        if (status != TextToSpeech.SUCCESS || tts == null) {
+            advanceToNextEngine()
+            return
+        }
+        applyChineseLanguage(gen)
+    }
+
+    private fun applyChineseLanguage(gen: Int) {
         val engine = tts ?: run {
-            ready = false
-            _status.value = SpeechStatus.ENGINE_MISSING
+            advanceToNextEngine()
             return
         }
-        val result = runCatching { engine.setLanguage(Locale.SIMPLIFIED_CHINESE) }
-            .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-        val chinese = if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            runCatching { engine.setLanguage(Locale.CHINESE) }
+        val chinese = CHINESE_LOCALES.any { locale ->
+            val result = runCatching { engine.setLanguage(locale) }
                 .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-        } else {
-            result
+            result >= TextToSpeech.LANG_AVAILABLE
         }
-        if (chinese == TextToSpeech.LANG_MISSING_DATA || chinese == TextToSpeech.LANG_NOT_SUPPORTED) {
-            ready = false
-            pendingText = null
-            _status.value = SpeechStatus.LANGUAGE_MISSING
+        if (!chinese) {
+            sawEngineWithoutChinese = true
+            advanceToNextEngine()
             return
         }
-        engine.setSpeechRate(1.1f)
+        runCatching {
+            engine.setSpeechRate(1.1f)
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            engine.setOnUtteranceProgressListener(utteranceListener(gen))
+        }
         ready = true
         _status.value = SpeechStatus.READY
         // TTS 初始化是异步的：首次播报先暂存，就绪后补播，避免刚进应用按键无声。
-        pendingText?.let { speakNow(it) }
+        val pending = pendingText
         pendingText = null
+        if (pending != null) speakNow(pending)
     }
 
-    override fun refresh() {
-        if (ready) return
-        if (initialized) {
-            // 引擎在，重新检查中文语音数据是否已下载完成。
-            applyChineseLanguage()
-        } else if (_status.value == SpeechStatus.ENGINE_MISSING) {
-            // 引擎缺失时重新绑定一次，系统安装或启用了新引擎后即可恢复。
-            val old = tts
-            tts = null
-            runCatching {
-                old?.stop()
-                old?.shutdown()
-            }
-            _status.value = SpeechStatus.INITIALIZING
-            tts = runCatching { TextToSpeech(appContext, this) }.getOrNull()
-            if (tts == null) _status.value = SpeechStatus.ENGINE_MISSING
+    private fun utteranceListener(gen: Int): UtteranceProgressListener =
+        object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+
+            override fun onDone(utteranceId: String?) = Unit
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) = onSpeechError(gen)
+
+            override fun onError(utteranceId: String?, errorCode: Int) = onSpeechError(gen)
+        }
+
+    private fun onSpeechError(gen: Int) {
+        if (gen != generation) return
+        failSpeech()
+    }
+
+    private fun failSpeech() {
+        if (_status.value == SpeechStatus.READY) {
+            ready = false
+            pendingText = null
+            _status.value = SpeechStatus.FAILED
         }
     }
 
-    override fun speak(text: String) {
-        if (text.isBlank()) return
-        when {
-            ready -> speakNow(text)
-            _status.value == SpeechStatus.INITIALIZING -> pendingText = text
-            else -> Unit
+    /** 当前引擎不可用时尝试下一个已安装的 TTS 引擎；全部失败后上报明确状态。 */
+    private fun advanceToNextEngine() {
+        handler.removeCallbacks(initTimeout)
+        releaseEngine()
+        val next = installedEnginePackages().firstOrNull { it !in triedEngines }
+        if (next != null) {
+            bindEngine(next)
+            return
+        }
+        pendingText = null
+        _status.value = if (sawEngineWithoutChinese) {
+            SpeechStatus.LANGUAGE_MISSING
+        } else {
+            SpeechStatus.ENGINE_MISSING
         }
     }
 
-    private fun speakNow(text: String) {
-        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "zenkit-calculator")
+    private fun installedEnginePackages(): List<String> {
+        val intent = Intent(TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE)
+        val services = runCatching {
+            @Suppress("DEPRECATION")
+            appContext.packageManager.queryIntentServices(intent, 0)
+        }.getOrDefault(emptyList())
+        return services.mapNotNull { it.serviceInfo?.packageName }
+            .filter { it != appContext.packageName }
+            .distinct()
     }
 
-    override fun stop() {
-        // 取消初始化期间排队等待补播的文本，避免关闭语音后仍补播。
-        pendingText = null
-        if (ready) tts?.stop()
-    }
-
-    override fun shutdown() {
+    private fun releaseEngine() {
         ready = false
-        pendingText = null
         val old = tts
         tts = null
         runCatching {
             old?.stop()
             old?.shutdown()
         }
+    }
+
+    override fun refresh() {
+        if (ready || _status.value == SpeechStatus.INITIALIZING) return
+        // 引擎缺失或语音数据下载完成后，重新从默认引擎开始完整检测。
+        triedEngines.clear()
+        sawEngineWithoutChinese = false
+        bindEngine(null)
+    }
+
+    override fun speak(text: String) {
+        if (text.isBlank()) return
+        when (_status.value) {
+            SpeechStatus.READY -> speakNow(text)
+            SpeechStatus.INITIALIZING -> pendingText = text
+            else -> Unit
+        }
+    }
+
+    private fun speakNow(text: String) {
+        val engine = tts ?: run {
+            failSpeech()
+            return
+        }
+        utteranceSeq += 1
+        val result = runCatching {
+            engine.speak(
+                text,
+                TextToSpeech.QUEUE_FLUSH,
+                null,
+                "zenkit-calculator-$utteranceSeq",
+            )
+        }.getOrDefault(TextToSpeech.ERROR)
+        if (result != TextToSpeech.SUCCESS) failSpeech()
+    }
+
+    override fun stop() {
+        // 取消初始化期间排队等待补播的文本，避免关闭语音后仍补播。
+        pendingText = null
+        if (ready) runCatching { tts?.stop() }
+    }
+
+    override fun shutdown() {
+        generation += 1
+        handler.removeCallbacks(initTimeout)
+        ready = false
+        pendingText = null
+        releaseEngine()
+    }
+
+    private companion object {
+        const val INIT_TIMEOUT_MS = 5_000L
+
+        val CHINESE_LOCALES = listOf(
+            Locale.SIMPLIFIED_CHINESE,
+            Locale.CHINESE,
+            Locale.forLanguageTag("zh-Hans-CN"),
+            Locale.forLanguageTag("zh-Hans"),
+            Locale.forLanguageTag("zh-CN"),
+        )
     }
 }
 
