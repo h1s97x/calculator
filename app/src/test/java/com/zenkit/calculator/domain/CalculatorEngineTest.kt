@@ -31,11 +31,30 @@ class CalculatorEngineTest {
     // ---- percent ----
 
     @Test
-    fun percentIsDivideBy100() {
-        assertValue("50+10%", "50.1")
+    fun percentUsesContextForAdditiveOperands() {
+        assertValue("100+20%", "120")
+        assertValue("100-20%", "80")
+        assertValue("100+10%+10%", "121")
+        assertValue("100-10%-10%", "81")
+        assertValue("100+(20%)", "120")
+        assertValue("(100+20%)", "120")
+        assertValue("100+20%-5", "115")
+        assertValue("100+-10%", "90")
+        assertValue("100+0%", "100")
+    }
+
+    @Test
+    fun percentDividesBy100OutsideAdditiveContext() {
+        assertValue("50%", "0.5")
         assertValue("200×10%", "20")
         assertValue("50×10%", "5")
-        assertValue("50%", "0.5")
+        assertValue("200÷10%", "2000")
+        assertValue("50%+10%", "0.6")
+        assertValue("10%+100", "100.1")
+        assertValue("100+20%×2", "100.4")
+        assertValue("100×(1+10%)", "110")
+        assertValue("200×10%+5", "25")
+        assertError("100÷0%", ErrorCode.DIV_ZERO)
     }
 
     // ---- implicit multiplication ----

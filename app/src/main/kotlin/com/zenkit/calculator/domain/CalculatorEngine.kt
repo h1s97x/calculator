@@ -306,21 +306,28 @@ object CalculatorEngine {
         return if (r.isFinite()) r else ErrorCode.DOMAIN
     }
 
+    /**
+     * 求值栈元素：isPercent 标记该值由后缀 `%` 得到（已是百分数小数，如 10% = 0.1）。
+     * 当它直接作为加减法的右操作数、且左值本身不是百分数时，按「左值的百分比」参与运算：
+     * 100 + 20% = 120、100 - 20% = 80；乘除、括号内其余运算与独立 `50%` 仍按除以 100 计算。
+     */
+    private data class EvalValue(val v: Double, val isPercent: Boolean = false)
+
     private fun evaluateRpn(rpn: List<RpnItem>, angle: Angle): EvalResult {
-        val st = ArrayDeque<Double>()
+        val st = ArrayDeque<EvalValue>()
         for (item in rpn) {
             when (item) {
-                is RpnItem.Num -> st.addLast(item.v)
+                is RpnItem.Num -> st.addLast(EvalValue(item.v))
                 is RpnItem.Call -> {
                     val expected = if (item.name == "mod") 2 else 1
                     if (item.argc != expected || st.size < expected) return EvalResult.Err(ErrorCode.SYNTAX)
                     val args = ArrayList<Double>(expected)
-                    repeat(expected) { args.add(0, st.removeLast()) }
+                    repeat(expected) { args.add(0, st.removeLast().v) }
                     val r = applyFunction(item.name, args, angle)
                     if (r is ErrorCode) return EvalResult.Err(r)
                     val v = r as Double
                     if (!v.isFinite()) return EvalResult.Err(ErrorCode.DOMAIN)
-                    st.addLast(v)
+                    st.addLast(EvalValue(v))
                 }
                 is RpnItem.Op -> {
                     val op = item.op
@@ -328,14 +335,14 @@ object CalculatorEngine {
                         if (st.size < 1) return EvalResult.Err(ErrorCode.SYNTAX)
                         val a = st.removeLast()
                         if (op == "!") {
-                            val f = factorial(a)
+                            val f = factorial(a.v)
                             if (f is ErrorCode) return EvalResult.Err(f)
-                            st.addLast(f as Double)
+                            st.addLast(EvalValue(f as Double))
                         } else {
                             st.addLast(
                                 when (op) {
-                                    "neg" -> -a
-                                    "pct" -> a / 100.0
+                                    "neg" -> EvalValue(-a.v, a.isPercent)
+                                    "pct" -> EvalValue(a.v / 100.0, isPercent = true)
                                     else -> a
                                 },
                             )
@@ -346,20 +353,20 @@ object CalculatorEngine {
                     val b = st.removeLast()
                     val a = st.removeLast()
                     val v = when (op) {
-                        "+" -> a + b
-                        "-" -> a - b
-                        "*" -> a * b
-                        "/" -> if (b == 0.0) return EvalResult.Err(ErrorCode.DIV_ZERO) else a / b
-                        "^" -> Math.pow(a, b)
+                        "+" -> if (b.isPercent && !a.isPercent) a.v + a.v * b.v else a.v + b.v
+                        "-" -> if (b.isPercent && !a.isPercent) a.v - a.v * b.v else a.v - b.v
+                        "*" -> a.v * b.v
+                        "/" -> if (b.v == 0.0) return EvalResult.Err(ErrorCode.DIV_ZERO) else a.v / b.v
+                        "^" -> Math.pow(a.v, b.v)
                         else -> return EvalResult.Err(ErrorCode.SYNTAX)
                     }
                     if (!v.isFinite()) return EvalResult.Err(ErrorCode.DOMAIN)
-                    st.addLast(v)
+                    st.addLast(EvalValue(v))
                 }
             }
         }
         if (st.size != 1) return EvalResult.Err(ErrorCode.SYNTAX)
-        return EvalResult.Ok(st.last())
+        return EvalResult.Ok(st.last().v)
     }
 
     @Suppress("UNCHECKED_CAST")
