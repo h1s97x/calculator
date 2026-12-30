@@ -1,6 +1,6 @@
 # 工程化试点（Calculator）
 
-更新于 2026-12-30。记录本仓 CI、测试、覆盖率与静态检查的现状，供后续铺开其他 ZenKit App 仓库参考。
+更新于 2026-12-31。记录本仓 CI、测试、覆盖率与静态检查的现状，供后续铺开其他 ZenKit App 仓库参考。
 
 构建环境：Gradle `9.8.2`、AGP `9.4.1`、Kotlin `2.4.21`、JVM `17`。
 
@@ -20,9 +20,9 @@
 
 - Gradle 缓存：声明 `gradle:/root/.gradle:copy-on-write` 数据卷。
 
-## 本地基线（2026-12-30）
+## 本地基线（2026-12-31）
 
-- `:app:testDebugUnitTest`：15 个测试类、188 项单元测试全部通过（0 失败 / 0 错误 / 0 跳过）。
+- `:app:testDebugUnitTest`：15 个测试类、201 项单元测试全部通过（0 失败 / 0 错误 / 0 跳过）。
 - `:app:assembleDebug`：构建成功，产物 `app/build/outputs/apk/debug/app-debug.apk`。
 - `:app:ktlintCheck`：主源码、单测源码与 Kotlin 脚本均通过，0 项告警。
 - 本地命令：`./gradlew :app:testDebugUnitTest :app:assembleDebug :app:ktlintCheck`（未运行 `gradlew --stop`）。
